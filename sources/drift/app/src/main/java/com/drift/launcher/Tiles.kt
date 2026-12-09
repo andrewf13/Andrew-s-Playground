@@ -16,6 +16,7 @@ import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 
 fun Context.dp(v: Float): Int = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
@@ -100,8 +101,8 @@ class Tile(
     }
 }
 
-/** Focusable text row used in the sheets (settings, app options). */
-fun Context.sheetRow(title: String, value: String? = null): FrameLayout {
+/** Focusable text row used in the sheets (settings, app options), with an optional small line under the title. */
+fun Context.sheetRow(title: String, value: String? = null, sub: String? = null): FrameLayout {
     val r = dp(12).toFloat()
     val bg = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = r; setColor(Color.WHITE) })
@@ -117,7 +118,15 @@ fun Context.sheetRow(title: String, value: String? = null): FrameLayout {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
-    row.addView(t, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
+    val s = sub?.let { TextView(this).apply {
+        text = it; tag = "sub"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setPadding(0, dp(2), 0, 0)
+    } }
+    val left: View = if (s == null) t else LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; addView(t); addView(s)
+    }
+    row.addView(left, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL))
     val v = TextView(this).apply {
         text = value ?: ""; tag = "value"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -127,6 +136,7 @@ fun Context.sheetRow(title: String, value: String? = null): FrameLayout {
     val paint = { focused: Boolean ->
         t.setTextColor(if (focused) 0xFF0B0F17.toInt() else Color.WHITE)
         v.setTextColor(if (focused) 0xB30B0F17.toInt() else 0x99FFFFFF.toInt())
+        s?.setTextColor(if (focused) 0x990B0F17.toInt() else 0x80FFFFFF.toInt())
     }
     paint(false)
     row.setOnFocusChangeListener { _, f -> paint(f) }

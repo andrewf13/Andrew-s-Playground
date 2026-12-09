@@ -12,6 +12,8 @@
     <queries>
         <!-- Aerial Dream: reuse its bundled video list and its full-screen player. -->
         <package android:name="com.codingbuffalo.aerialdream" />
+        <!-- Screensaver apps: Home is left to the system while one is showing (it ends the dream). -->
+        <intent><action android:name="android.service.dreams.DreamService" /></intent>
         <!-- Android 11+ package visibility: let Drift find the TV Settings screens it links to. -->
         <package android:name="com.android.tv.settings" />
         <intent><action android:name="android.settings.SETTINGS" /></intent>

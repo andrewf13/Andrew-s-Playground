@@ -9,7 +9,7 @@ no recommendation rows and no profiles.
 
 ## ⬇ Download
 
-**[Download Drift (latest: 2.2, APK, 340 KB)](https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk)**. Works on Android TV 9 or newer, including the NVIDIA Shield, Chromecast with Google TV, most Google TV boxes and TVs such as Sony Bravia.
+**[Download Drift (latest: 2.8, APK, 370 KB)](https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk)**. Works on Android TV 9 or newer, including the NVIDIA Shield, Chromecast with Google TV, most Google TV boxes and TVs such as Sony Bravia.
 
 **Install it using only the TV remote:**
 
@@ -22,11 +22,12 @@ no recommendation rows and no profiles.
    - Switch on **Drift Home button** in Accessibility.
    - Press Back.
 5. Optional:
-   - In Drift's Settings (the ≡ tile), set **Now playing** to show what your music app is playing.
-   - Set **Fade to → Dim when music plays** for night listening.
+   - **Settings → Background → Scenes:** choose what plays behind the clock (Everything, Earth & sea, Cities, Space, Calm, or Custom).
+   - **Settings → Music → Now playing:** show what your music app is playing.
+   - **Settings → Screen & clock → Fade to → Dim when music plays:** for night listening.
 
 Each TV keeps its own settings. There's no account, and nothing is shared between devices or sent anywhere.
-For a newer version, download from the same address and install over the top; your settings are kept.
+**Updates arrive by themselves** (from version 2.8). Drift checks this page every few hours, and when there's a new version it says so on the home screen and in **Settings → System**. Choose *Update now* and confirm. The first time, Android asks you to allow "Install unknown apps" for Drift. If you're on 2.2 or older, install 2.8 once from the address above; your settings are kept.
 
 [See it in action on the Playground →](https://andrewf13.github.io/Andrew-s-Playground/play.html?project=drift-tv-launcher)
 
@@ -36,6 +37,7 @@ For a newer version, download from the same address and install over the top; yo
 |---|---|
 | **Favourites row** | Large 16:9 tiles. Starts as SmartTube, Kodi, Tuner and Qobuz, in that order, picked up automatically by package name or app name. |
 | **Apps row** | Every other installed app, including phone-style apps such as network test tools. It ends with *All apps*, *Screensaver* and *Settings*. |
+| **Scenes** | Pick a mood in one press: Everything, Earth & sea, Cities, Space or Calm. *Custom…* lets you tick themes (Nature, Sea & beaches, Cities, Space, Abstract, Fireplace) and sources (Apple, Amazon, Jetson Creative). One source failing never blanks the screen. |
 | **Aerial background** | The same Apple TV aerial catalogue that Aerial Dream uses, streamed as muted 1080p H.264 by default (4K is an option). The place each clip was filmed shows top-right. |
 | **Ambient fade** | After 45 s with no input, everything except the clock fades away. The first button press only brings the screen back. It never launches anything. |
 | **Network chip** | Ethernet or Wi‑Fi, plus a live round-trip time to 1.1.1.1, re-checked every 30 s while you're on the home screen. Green under 60 ms, amber above that or when there's no internet. |
@@ -73,12 +75,12 @@ Rows don't wrap: at the first or last tile, Left or Right stays on that row.
 
 ### Why it's fast
 
-- It has no dependencies: no AndroidX, Compose or Leanback. The APK is about 340 KB, most of it the two optional clock fonts.
+- It has no dependencies: no AndroidX, Compose or Leanback. The APK is about 370 KB.
 - The app list loads once, off the main thread, and stays in memory. It reloads only when apps are installed or removed.
 - The window background is already the dusk gradient, so there is no white flash on cold start.
 - The video plays on a hardware `SurfaceView` and is **fully released whenever another app is on screen**. Drift never holds a decoder or bandwidth while SmartTube, Kodi or Tuner is playing. It also never requests audio focus, so Qobuz keeps playing on the home screen.
 
-## Install with a computer (optional)
+## Install
 
 From a PC on the same network, with **Developer options → Network debugging** turned on for the TV:
 
@@ -91,12 +93,12 @@ Published releases are all signed with the same key, so a newer one installs ove
 
 ## Make it the home screen (no computer needed)
 
-The first time Drift opens, it offers a short **Home screen** wizard. You can also open it from **Settings → Home screen**. Everything in it is done with the remote.
+The first time Drift opens, it offers a short **Home screen** wizard. You can also open it from **Settings → Home & apps → Home screen**. Everything in it is done with the remote.
 
 1. **Set Drift as the home app.** This is Android's official "default home" request. It's shown only where the TV supports it; some builds honour it and Google TV ignores it.
 2. **Turn on the Home button helper.** This opens Settings → Accessibility; choose **Drift Home button** and switch it on.
-   - **What it does:** whenever the built-in home screen comes to the front (Home pressed, after a reboot), Drift brings itself straight back. You may see the old home for a split second.
-   - **What it can see:** it's limited to the stock launcher packages, can't read anything on screen and sees no other app. Popular TV launchers such as Projectivy use the same approach.
+   - **What it does:** it intercepts only the Home button and opens Drift directly, so the built-in home screen never appears. As a fallback (for example after a reboot), if the built-in home screen does come to the front, Drift brings itself back. Long-press Home keeps the system's own action.
+   - **What it can see:** only the Home key (every other button passes straight through), the built-in home screen appearing, and the player link in music notifications. It can't read anything on screen. Popular TV launchers such as Projectivy use the same approach.
    - **If the switch is greyed out:** Android blocks accessibility for some sideloaded apps. Go to Settings → Apps → Drift → ⋮ → **Allow restricted settings**, then try again.
 
 When you come back from Android's screens, Drift checks the result and closes the wizard if Home now opens Drift.
@@ -134,7 +136,7 @@ Press Home. Drift appears, and pressing Home while already on Drift jumps back t
 
 What you give up on Google TV: the *For you* tab, Google TV profiles and the watchlist.
 Search with the Assistant button, the YouTube and Netflix buttons, casting and Settings all still work.
-Android settings is under **Settings → Android settings** in Drift.
+Android settings is under **Settings → System → Android settings** in Drift.
 
 ## Drift and the screensaver
 
@@ -150,16 +152,14 @@ adb shell settings put secure screensaver_enabled 0     # undo: … screensaver_
 
 ## Aerials
 
-- **Why plain http:** Apple's aerial server presents a certificate Android doesn't trust. Aerial Dream works around this by loading every video over `http://` (its source says *"Apple seems to be using an invalid certificate"*), and Drift does the same.
+- **Why Apple needs a relay:** Apple's aerial server is HTTPS-only and uses Apple's own root certificate, which Android doesn't include. Drift trusts that certificate for `apple.com` only, and passes Apple videos to the player through a small relay inside the app.
 - **Where the video list comes from:**
   1. Videos you copy into the Aerials folder (see below).
-  2. Drift's cached copy of Apple's list.
-  3. The list built into your installed **Aerial Dream**. Drift reads it straight out of that app, so playback starts immediately with clips known to work on this TV. Apple's live list is then fetched in the background for next time.
-  4. Apple's live list.
-  5. A few built-in clips. If Drift ends up here, it tries the other sources again after a minute.
+  2. Each source (Amazon, Jetson Creative, Apple), fetched and cached weekly on its own. Apple's list comes from Aerial Views' scene-tagged tvOS 26 list, then Apple's own list, then your installed **Aerial Dream**.
+  3. A built-in clip, as a last resort. Drift tries the sources again after a minute.
 - **Seamless transitions:** about 45 seconds before a clip ends, the next one is opened in a second player with no picture. It reads the file header and fills its buffer while the current clip is still playing. At the end there's a half-second dip to dusk, and the buffered clip starts straight away.
 - **Only while Drift is in front:** playback stops the moment anything covers Drift, including Google TV's Settings side panel, so it never competes for memory.
-- **Checking what happened:** the bottom of the Settings sheet shows how many clips loaded and from where, plus the last error. If the background stays plain, read that line first.
+- **Checking what happened:** **Settings → System** shows how many clips loaded and from where, plus the last error. If the background stays plain, read that line first.
 - **Offline or instant start:** copy `.mov` or `.mp4` files into
   `Android/data/com.drift.launcher/files/Aerials/`, for example with
   `adb push Greenland.mov /sdcard/Android/data/com.drift.launcher/files/Aerials/`.
@@ -170,7 +170,7 @@ adb shell settings put secure screensaver_enabled 0     # undo: … screensaver_
 
 Android only shares what's playing with apps that have *notification access*. To grant it:
 
-1. Open **Settings**, then choose **Allow now playing…**.
+1. Open **Settings → Music**, then choose **Allow now playing…**.
 2. Choose **Open notification access**. Android's own screen opens with Drift selected.
 3. Switch Drift on, then press Back. Drift notices the change and turns now playing on.
 
@@ -188,43 +188,44 @@ Drift doesn't read your notifications. It only uses this access to read the medi
 
 ## Settings (the ≡ tile)
 
-| Setting | Options |
-|---|---|
-| Background | Aerial video · Aerial still (pauses on one real aerial frame) · Plain |
-| Aerial quality | 1080p (default, lightest on the Chromecast) · 4K |
-| Next aerial | Skips to the next clip |
-| Clock | System · 24-hour · 12-hour |
-| Clock font | Modern · Geometric · Serif |
-| Burn-in protection | On (default) · Off |
-| Now playing | Any player · Qobuz only · Off |
-| Home screen | Opens the home screen wizard; shows ✓ once Home opens Drift |
-| Stay on at home | 1 h · 4 h (default) · 8 h · Off (system screensaver as normal) |
-| Fade to | Aerial · Dim when music plays · Dim always |
-| Fade after | 20 s · 45 s · 2 min · 5 min · Never |
-| Start screensaver | Opens Aerial Dream's full-screen player |
-| Show hidden apps | Shown when any apps are hidden |
-| Android settings | Opens Android settings |
+Settings has five topics. Each opens its own short panel; Back returns to the list.
+
+| Topic | Setting | Options |
+|---|---|---|
+| **Background** | Scenes | Everything · Earth & sea · Cities · Space · Calm · Custom… |
+| | Background | Aerial video · Aerial still (pauses on one real aerial frame) · Plain |
+| | Aerial quality | 1080p (default, lightest on the Chromecast) · 4K |
+| | Match time of day | Off (default) · On: night scenes at night, sunsets in the evening |
+| | Next aerial | Skips to the next clip |
+| **Screen & clock** | Clock | System · 24-hour · 12-hour |
+| | Clock font | Modern · Geometric · Serif |
+| | Fade to | Aerial · Dim when music plays · Dim always |
+| | Fade after | 20 s · 45 s · 2 min · 5 min · Never |
+| | Burn-in protection | On (default) · Off |
+| | Stay on at home | 1 h · 4 h (default) · 8 h · Off (system screensaver as normal) |
+| **Music** | Now playing | Any player · Qobuz only · Off |
+| **Home & apps** | Home screen | Opens the home screen wizard; shows ✓ once Home opens Drift |
+| | Show hidden apps | Shown when any apps are hidden |
+| | Start screensaver | Opens Aerial Dream's full-screen player |
+| **System** | Check for updates | Sideload builds only |
+| | Android settings | Opens Android settings |
+| | Status line | Clips loaded and from where, the last error and last crash |
+
+**Scenes → Custom…** lists each theme with where its clips come from (e.g. "Apple 29 · Amazon 6 · Jetson 8"), then a tick for each source. At least one theme and one source stay on.
 
 ## Build
 
 ```bash
 cd sources/drift
-gradle assembleRelease          # needs the Android SDK; set sdk.dir in local.properties
-# → app/build/outputs/apk/release/app-release.apk
+gradle assembleSideloadRelease   # self-updating build, as published on the Playground
+gradle bundlePlayRelease         # Google Play (no self-update, no install permission)
 ```
 
-Kotlin, minSdk 28, targetSdk 34. The source is four files in `app/src/main/java/com/drift/launcher/`:
-
-| File | What it does |
-|---|---|
-| `MainActivity.kt` | Layout, focus, ambient fade, sheets, network chip |
-| `Aerial.kt` | Manifest fetch with a streaming tar reader, and the video surface |
-| `Apps.kt` | App catalogue and preferences |
-| `Tiles.kt` | Focusable cards and sheet rows |
+There are two variants: **sideload** (updates itself from the Playground) and **play** (no self-update and no install permission, as Google Play requires). Builds from this source are signed with the standard debug key unless you pass `-PdriftKeystore=… -PdriftKeyPassword=…`. A debug-signed build can't update, or be updated by, the published APK.
 
 ## Notes
 
-- **Crash log:** if Drift ever crashes, the error is kept for a week and shown as *Last crash* at the bottom of Drift's Settings, so it can be reported without adb.
+- **Crash log:** if Drift ever crashes, the error is kept for a week and shown as *Last crash* in **Settings → System**, so it can be reported without adb.
 
 - **Tuner** is matched by its app name ("Tuner") because its package name isn't in this repo. If it doesn't show up as a favourite, hold OK on it and choose *Add to favourites*.
 - The bundled fonts are Outfit and Fraunces, both under the SIL Open Font License. Their licences are in `app/src/main/assets/fonts/`. They're subset to Latin; other scripts fall back to the system font.

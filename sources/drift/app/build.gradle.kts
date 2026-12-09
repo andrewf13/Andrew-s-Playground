@@ -11,8 +11,8 @@ android {
         applicationId = "com.drift.launcher"
         minSdk = 28          // Shield 2019 (Android 11) and Chromecast GTV (Android 12/14)
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.2"
+        versionCode = 22
+        versionName = "2.8"
     }
 
     // Release signing key is NOT in this public repo. Supply it to build an APK that updates over
@@ -39,6 +39,15 @@ android {
             signingConfig = signingConfigs.findByName("sideload") ?: signingConfigs.getByName("debug")
         }
         debug { signingConfigs.findByName("sideload")?.let { signingConfig = it } }
+    }
+
+    // Two variants from one codebase:
+    //  sideload: Andrew's Playground and personal TVs. Updates itself from the Playground.
+    //  play:     Google Play. No self-update and no REQUEST_INSTALL_PACKAGES (Play policy).
+    flavorDimensions += "store"
+    productFlavors {
+        create("sideload") { dimension = "store"; isDefault = true }
+        create("play") { dimension = "store" }
     }
 
     compileOptions {

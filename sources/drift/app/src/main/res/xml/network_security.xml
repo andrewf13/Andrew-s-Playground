@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Apple's aerial CDN presents a certificate Android doesn't trust, so (like Aerial Dream) the
-         videos are fetched over plain http. Allowed everywhere because the CDN can redirect to other hosts. -->
+    <!-- Apple's aerial CDN is HTTPS-only now and chains to "Apple Root CA", which Android doesn't
+         ship. It is trusted here for apple.com only (alongside the normal system roots). Cleartext
+         stays on for every other host (other aerial CDNs can redirect anywhere) and for the
+         127.0.0.1 relay that feeds Apple's videos to MediaPlayer. -->
     <base-config cleartextTrafficPermitted="true" />
+    <domain-config>
+        <domain includeSubdomains="true">apple.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/apple_root_ca" />
+        </trust-anchors>
+    </domain-config>
 </network-security-config>
