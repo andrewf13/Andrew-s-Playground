@@ -54,14 +54,18 @@ object Themes {
     )
     val defaults = setOf("nature", "sea", "city", "space")
 
-    /** One-press choices on the Scenes screen. Anything else shows as Custom. */
-    class Preset(val name: String, val themes: Set<String>)
+    /**
+     * One-press choices on the Scenes screen (mock-up C). Anything else shows as Custom.
+     * Everything is the four main themes (as in the mock-up and the defaults), so a new user sees
+     * Everything ticked. Abstract and Fireplace are under Calm.
+     */
+    class Preset(val id: String, val name: String, val about: String, val themes: Set<String>)
     val presets = listOf(
-        Preset("Everything", all.map { it.id }.toSet()),
-        Preset("Earth & sea", setOf("nature", "sea")),
-        Preset("Cities", setOf("city")),
-        Preset("Space", setOf("space")),
-        Preset("Calm", setOf("patterns", "fire")),
+        Preset("everything", "Everything", "Nature, sea, cities and space", defaults),
+        Preset("earth", "Earth & sea", "Nature and beaches", setOf("nature", "sea")),
+        Preset("city", "Cities", "Skylines, day and night", setOf("city")),
+        Preset("space", "Space", "Earth from orbit, night skies", setOf("space")),
+        Preset("calm", "Calm", "Abstract patterns and fireplace", setOf("patterns", "fire")),
     )
     fun presetOf(themes: Set<String>): Preset? = presets.firstOrNull { it.themes == themes }
 
@@ -542,7 +546,9 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
 
     private fun failed(p: MediaPlayer, why: String) {
         Aerials.lastError = why
-        Aerials.reportFailure(if (p === next) nextClip else playingClip, store)
+        // A failed pre-buffer isn't the source's fault (on 4K TVs a second 4K player can fail for
+        // lack of decoders), so only a clip that fails while actually playing counts against it.
+        if (p !== next) Aerials.reportFailure(playingClip, store)
         if (p === next) {            // a failed pre-buffer just means the next clip streams cold
             runCatching { p.release() }
             next = null; nextClip = null; nextReady = false
