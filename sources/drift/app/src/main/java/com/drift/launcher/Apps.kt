@@ -137,9 +137,18 @@ class Store(ctx: Context) {
         get() = p.getString("nowplaying", "any")!!
         set(v) = p.edit().putString("nowplaying", v).apply()
 
-    var manifest: String?
-        get() = p.getString("manifest2", null)
-        set(v) = p.edit().putString("manifest2", v).putLong("manifest_ts", System.currentTimeMillis()).apply()
+    /** Scene themes to play (see Themes); empty or unset = the defaults. */
+    var themes: Set<String>
+        get() = p.getStringSet("themes", null)?.toSet()?.takeIf { it.isNotEmpty() } ?: Themes.defaults
+        set(v) = p.edit().putStringSet("themes", v).apply()
 
-    val manifestAgeMs: Long get() = System.currentTimeMillis() - p.getLong("manifest_ts", 0)
+    /** Source names (as Aerials labels clips: "Apple", "Amazon", "Jetson Creative") switched off in Scenes → Custom. */
+    var sourcesOff: Set<String>
+        get() = p.getStringSet("sources_off", null)?.toSet() ?: emptySet()
+        set(v) = p.edit().putStringSet("sources_off", v).apply()
+
+    /** Prefer videos filmed at the current time of day (night clips at night, sunsets in the evening). */
+    var matchTime: Boolean
+        get() = p.getBoolean("match_time", false)
+        set(v) = p.edit().putBoolean("match_time", v).apply()
 }

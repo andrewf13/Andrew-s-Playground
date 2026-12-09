@@ -72,6 +72,8 @@ class MainActivity : Activity() {
     private var minutes = 0
 
     private val sheets = ArrayList<Pair<View, View?>>()   // overlay, view to refocus on close
+    /** Run when a sheet closes (by Back or otherwise), e.g. so Settings can refresh its topic values. */
+    private val onSheetClosed = HashMap<View, () -> Unit>()
     private var moving: String? = null
     private var ambient = false
     private var swallowUp = false
@@ -89,6 +91,7 @@ class MainActivity : Activity() {
         if (AppRepo.apps.isNotEmpty()) render()
         reloadApps()
         runCatching { getSystemService(android.media.tv.TvInputManager::class.java)?.registerCallback(inputWatch, main) }
+        if (intent?.getBooleanExtra(HomeGuard.EXTRA_ALL_APPS, false) == true) main.postDelayed({ if (sheets.isEmpty()) openAllApps() }, 300)
         // First run, and Drift isn't the home screen yet: offer the wizard once the UI has settled.
         if (!store.setupSeen && !isHome()) main.postDelayed({ if (sheets.isEmpty()) openHomeSetup() }, 1200)
         registerReceiver(packages, IntentFilter().apply {
@@ -142,6 +145,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        DriftState.resumed = true
         aerial.start()
         registerReceiver(tick, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
@@ -150,12 +154,14 @@ class MainActivity : Activity() {
         wake()
         probeNet()
         startNowPlaying()
+        checkForUpdate(force = false)
         checkHomeSetup()
     }
 
     override fun onPause() {
         super.onPause()
         resumed = false
+        DriftState.resumed = false
         aerial.stop()
         runCatching { unregisterReceiver(tick) }
         main.removeCallbacks(idle)
@@ -186,6 +192,8 @@ class MainActivity : Activity() {
         wake()
         favScroll.scrollTo(0, 0); appScroll.scrollTo(0, 0)
         (favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
+        // Long-press Home (via the Home button helper) opens All apps.
+        if (intent.getBooleanExtra(HomeGuard.EXTRA_ALL_APPS, false)) openAllApps()
     }
 
     @Deprecated("Back on home does nothing but close what is open.")
@@ -621,6 +629,7 @@ class MainActivity : Activity() {
         val (overlay, back) = sheets.removeLastOrNull() ?: return
         root.removeView(overlay)
         if (overlay === allAppsOverlay) allAppsOverlay = null
+        onSheetClosed.remove(overlay)?.invoke()
         // Hand focus back to whatever is now on top.
         val top = sheets.lastOrNull()?.first as ViewGroup?
         if (top != null) top.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -640,8 +649,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun LinearLayout.action(title: String, value: String? = null, onClick: (FrameLayout) -> Unit): FrameLayout {
-        val r = sheetRow(title, value)
+    private fun LinearLayout.action(title: String, value: String? = null, sub: String? = null, onClick: (FrameLayout) -> Unit): FrameLayout {
+        val r = sheetRow(title, value, sub)
         r.setOnClickListener { onClick(r) }
         addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         return r
@@ -690,14 +699,48 @@ class MainActivity : Activity() {
 
     private fun closeAll() { while (sheets.isNotEmpty()) closeSheet(refocus = sheets.size == 1) }
 
+    // ---------------------------------------------------------------- settings (two levels)
+
+    private val bgNames = mapOf("aerial" to "Aerial video", "still" to "Aerial still", "plain" to "Plain")
+    private val clockNames = mapOf("system" to "System", "24" to "24-hour", "12" to "12-hour")
+    private val npNames = mapOf("any" to "Any player", "qobuz" to "Qobuz only", "off" to "Off")
+    private fun npValue() = if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) "Needs access" else npNames[store.nowPlaying]!!
+    private fun scenesName() = Themes.presetOf(store.themes)?.name ?: "Custom"
+
+    /** Top level: five topics, each opening its own short panel. No scrolling, easy with a remote. */
     private fun openSettings() {
         val p = panel("Drift")
-        val bgNames = mapOf("aerial" to "Aerial video", "still" to "Aerial still", "plain" to "Plain")
-        val qNames = mapOf("1080" to "1080p  ·  lightest", "4k" to "4K")
-        val clockNames = mapOf("system" to "System", "24" to "24-hour", "12" to "12-hour")
-        val ambientSteps = listOf(20, 45, 120, 300, 0)
-        fun ambientName(s: Int) = when { s == 0 -> "Never"; s < 60 -> "$s s"; else -> "${s / 60} min" }
+        SelfUpdate.available?.let { u -> p.action("Update to ${u.versionName}", "new") { closeAll(); openUpdate(u) } }
+        fun bgValue() = if (store.background == "plain") "Plain" else scenesName()
+        fun homeValue() = if (isHome()) "Drift ✓" else "Set up…"
+        val bg = p.action("Background", bgValue()) { openBackgroundSettings() }
+        val screen = p.action("Screen & clock", clockNames[store.clock]) { openScreenSettings() }
+        val music = p.action("Music", npValue()) { openMusicSettings() }
+        val home = p.action("Home & apps", homeValue()) { openHomeAppsSettings() }
+        p.action("System", versionLabel().removePrefix("Drift ")) { openSystemSettings() }
+        // Back from a topic: show what changed.
+        p.tag = Runnable {
+            bg.setRowValue(bgValue()); screen.setRowValue(clockNames[store.clock]!!)
+            music.setRowValue(npValue()); home.setRowValue(homeValue())
+        }
+        openSheet(p, widthDp = 480)
+    }
 
+    /**
+     * Opens a sub-panel on top of the current one. When it closes, the panel underneath refreshes:
+     * each panel that shows values from a deeper one keeps a refresh Runnable in its tag.
+     */
+    private fun openSubSheet(content: View, widthDp: Int = 480, onClose: () -> Unit = {}) {
+        val parent = (sheets.lastOrNull()?.first as? ViewGroup)?.getChildAt(0)
+        val overlay = openSheet(content, widthDp = widthDp)
+        onSheetClosed[overlay] = { onClose(); (parent?.tag as? Runnable)?.run() }
+    }
+
+    private fun openBackgroundSettings() {
+        val p = panel("Background")
+        val qNames = mapOf("1080" to "1080p  ·  lightest", "4k" to "4K")
+        val scenes = p.action("Scenes", scenesName()) { openScenes() }
+        p.tag = Runnable { scenes.setRowValue(scenesName()) }   // back from Scenes: show the new choice
         p.action("Background", bgNames[store.background]) { r ->
             store.background = when (store.background) { "aerial" -> "still"; "still" -> "plain"; else -> "aerial" }
             r.setRowValue(bgNames[store.background]!!)
@@ -708,7 +751,18 @@ class MainActivity : Activity() {
             r.setRowValue(qNames[store.quality]!!)
             aerial.skip()
         }
+        p.action("Match time of day", if (store.matchTime) "On" else "Off") { r ->
+            store.matchTime = !store.matchTime
+            r.setRowValue(if (store.matchTime) "On" else "Off")
+        }
         p.action("Next aerial") { aerial.skip() }
+        openSubSheet(p)
+    }
+
+    private fun openScreenSettings() {
+        val p = panel("Screen & clock")
+        val ambientSteps = listOf(20, 45, 120, 300, 0)
+        fun ambientName(s: Int) = when { s == 0 -> "Never"; s < 60 -> "$s s"; else -> "${s / 60} min" }
         p.action("Clock", clockNames[store.clock]) { r ->
             store.clock = when (store.clock) { "system" -> "24"; "24" -> "12"; else -> "system" }
             r.setRowValue(clockNames[store.clock]!!); updateClock()
@@ -716,25 +770,6 @@ class MainActivity : Activity() {
         p.action("Clock font", Fonts.names[store.font]) { r ->
             store.font = Fonts.styles[(Fonts.styles.indexOf(store.font) + 1) % Fonts.styles.size]
             r.setRowValue(Fonts.names[store.font]!!); applyFont()
-        }
-        p.action("Burn-in protection", if (store.burnIn) "On" else "Off") { r ->
-            store.burnIn = !store.burnIn
-            r.setRowValue(if (store.burnIn) "On" else "Off"); pixelShift()
-        }
-        val npNames = mapOf("any" to "Any player", "qobuz" to "Qobuz only", "off" to "Off")
-        fun npValue() = if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) "Needs access" else npNames[store.nowPlaying]!!
-        p.action("Now playing", npValue()) { r ->
-            store.nowPlaying = when (store.nowPlaying) { "any" -> "qobuz"; "qobuz" -> "off"; else -> "any" }
-            r.setRowValue(npValue()); startNowPlaying()
-            // Turned on without permission yet: go straight to the steps instead of a hidden extra row.
-            if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) openAccessGuide()
-        }
-        if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) p.action("Allow now playing…") { openAccessGuide() }
-        val staySteps = listOf(1, 4, 8, 0)
-        fun stayName(h: Int) = if (h == 0) "Off · system screensaver" else "$h h"
-        p.action("Stay on at home", stayName(store.stayOnHours)) { r ->
-            store.stayOnHours = staySteps[(staySteps.indexOf(store.stayOnHours) + 1) % staySteps.size]
-            r.setRowValue(stayName(store.stayOnHours)); holdScreen()
         }
         val fadeNames = mapOf("aerial" to "Aerial", "dim_music" to "Dim when music plays", "dim" to "Dim always")
         p.action("Fade to", fadeNames[store.fadeTo]) { r ->
@@ -746,9 +781,47 @@ class MainActivity : Activity() {
             store.ambientSeconds = ambientSteps[(i + 1) % ambientSteps.size]
             r.setRowValue(ambientName(store.ambientSeconds))
         }
-        p.action("Start screensaver") { closeAll(); startScreensaver() }
-        if (store.hidden.isNotEmpty()) p.action("Show hidden apps", "${store.hidden.size}") { store.hidden = emptySet(); closeAll(); render() }
+        p.action("Burn-in protection", if (store.burnIn) "On" else "Off") { r ->
+            store.burnIn = !store.burnIn
+            r.setRowValue(if (store.burnIn) "On" else "Off"); pixelShift()
+        }
+        val staySteps = listOf(1, 4, 8, 0)
+        fun stayName(h: Int) = if (h == 0) "Off · system screensaver" else "$h h"
+        p.action("Stay on at home", stayName(store.stayOnHours)) { r ->
+            store.stayOnHours = staySteps[(staySteps.indexOf(store.stayOnHours) + 1) % staySteps.size]
+            r.setRowValue(stayName(store.stayOnHours)); holdScreen()
+        }
+        openSubSheet(p)
+    }
+
+    private fun openMusicSettings() {
+        val p = panel("Music")
+        p.action("Now playing", npValue()) { r ->
+            store.nowPlaying = when (store.nowPlaying) { "any" -> "qobuz"; "qobuz" -> "off"; else -> "any" }
+            r.setRowValue(npValue()); startNowPlaying()
+            // Turned on without permission yet: go straight to the steps instead of a hidden extra row.
+            if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) openAccessGuide()
+        }
+        if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) p.action("Allow now playing…") { openAccessGuide() }
+        openSubSheet(p)
+    }
+
+    private fun openHomeAppsSettings() {
+        val p = panel("Home & apps")
         p.action("Home screen", if (isHome()) "Drift ✓" else "Set up…") { closeAll(); openHomeSetup() }
+        if (store.hidden.isNotEmpty()) p.action("Show hidden apps", "${store.hidden.size}") { store.hidden = emptySet(); closeAll(); render() }
+        p.action("Start screensaver") { closeAll(); startScreensaver() }
+        openSubSheet(p)
+    }
+
+    private fun openSystemSettings() {
+        val p = panel("System")
+        if (SelfUpdate.supported) p.action("Check for updates", versionLabel()) { r ->
+            r.setRowValue("Checking…")
+            SelfUpdate.check(this, force = true) { u ->
+                if (u != null) { closeAll(); openUpdate(u) } else r.setRowValue(versionLabel() + "  ·  up to date")
+            }
+        }
         p.action("Android settings") { closeAll(); openSystem(Intent(Settings.ACTION_SETTINGS)) }
         // Diagnostics: where the aerial list came from, and the last thing that went wrong (if anything).
         p.addView(text(11.5f, "sans-serif", 0.55f).apply {
@@ -757,12 +830,7 @@ class MainActivity : Activity() {
                 (if (store.nowPlaying != "off" && !NowPlaying.canShow(this@MainActivity)) "\nNow playing: not allowed yet" else "")
             setPadding(dp(18), dp(12), dp(18), dp(2))
         })
-        // Taller than a 1080p screen now, so let it scroll; focus moves keep the row in view.
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(20))
-            addView(p)
-        }
-        openSheet(scroll, widthDp = 480)
+        openSubSheet(p, widthDp = 520)
     }
 
     /**
@@ -928,6 +996,110 @@ class MainActivity : Activity() {
         } else if (sheets.isNotEmpty()) {
             closeAll(); openHomeSetup()   // refresh: show whichever step is still left
         }
+    }
+
+    // ---------------------------------------------------------------- scenes (themes)
+
+    /**
+     * Scenes: one press picks a mood (Everything, Earth & sea, Cities, Space, Calm). Custom… opens
+     * the checklist of themes and sources. Changes apply straight away.
+     */
+    private fun openScenes() {
+        val p = panel("Scenes")
+        val rows = ArrayList<Pair<FrameLayout, () -> String>>()
+        fun tick(on: Boolean, n: Int) = (if (on) "✓  " else "") + "$n videos"
+        fun refresh() = rows.forEach { (r, v) -> r.setRowValue(v()) }
+        for (pre in Themes.presets) {
+            val v = { val counts = Aerials.themeCounts(store); tick(store.themes == pre.themes, pre.themes.sumOf { counts[it] ?: 0 }) }
+            rows += p.action(pre.name, v()) {
+                store.themes = pre.themes
+                Aerials.applyThemes(store); aerial.skip()
+                refresh()
+            } to v
+        }
+        val customValue = { if (Themes.presetOf(store.themes) == null) "✓  " + "${store.themes.size} themes" else "" }
+        rows += p.action("Custom…", customValue()) { openCustomScenes() } to customValue
+        p.tag = Runnable { refresh() }   // back from Custom: re-tick whichever matches now
+        openSubSheet(p, widthDp = 520)
+    }
+
+    /** The checklist: each theme with where its clips come from, then a tick per source. */
+    private fun openCustomScenes() {
+        val p = panel("Custom scenes")
+        val bySource = Aerials.themeSourceCounts()
+        val themeRows = ArrayList<Pair<FrameLayout, () -> String>>()
+        fun short(name: String) = name.substringBefore(' ')   // "Jetson Creative" → "Jetson"
+        for (t in Themes.all) {
+            val from = bySource[t.id].orEmpty()
+            val value = { (if (t.id in store.themes) "✓  " else "") + "${from.filterKeys { it !in store.sourcesOff }.values.sum()}" }
+            val sub = from.entries.sortedByDescending { it.value }.joinToString(" · ") { "${short(it.key)} ${it.value}" }.ifEmpty { "No videos" }
+            themeRows += p.action(t.name, value(), sub) { r ->
+                val now = store.themes.toMutableSet()
+                if (t.id in now) { if (now.size > 1) now -= t.id } else now += t.id   // keep at least one
+                store.themes = now
+                r.setRowValue(value())
+                Aerials.applyThemes(store)
+            } to value
+        }
+        val sources = Aerials.sourceCounts().filterKeys { it != "your files" && it != "built-in" }
+        if (sources.size > 1) {
+            p.addView(text(12f, "sans-serif-medium", 0.6f).apply {
+                setShadowLayer(0f, 0f, 0f, 0); text = "SOURCES"; letterSpacing = 0.2f
+                setPadding(dp(18), dp(14), dp(18), dp(4))
+            })
+            for ((name, n) in sources) {
+                fun value() = if (name in store.sourcesOff) "Off" else "✓  $n"
+                p.action(name, value()) { r ->
+                    val off = store.sourcesOff.toMutableSet()
+                    if (name in off) off -= name
+                    else if (sources.keys.count { it !in off } > 1) off += name   // keep at least one
+                    store.sourcesOff = off
+                    r.setRowValue(value())
+                    themeRows.forEach { (row, v) -> row.setRowValue(v()) }   // theme totals depend on the sources
+                    Aerials.applyThemes(store)
+                }
+            }
+        }
+        p.addView(text(12f, "sans-serif", 0.55f).apply {
+            setShadowLayer(0f, 0f, 0f, 0); setPadding(dp(18), dp(12), dp(18), dp(2)); setLineSpacing(dp(3).toFloat(), 1f)
+            text = "Videos from every source are mixed. If one stops working, the others carry on."
+        })
+        // Nine rows with source lines is taller than a TV screen, so let it scroll.
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(20))
+            addView(p)
+        }
+        openSubSheet(scroll, widthDp = 560) { aerial.skip() }
+    }
+
+    // ---------------------------------------------------------------- self-update (sideload variant)
+
+    private fun versionLabel(): String = runCatching { "Drift " + packageManager.getPackageInfo(packageName, 0).versionName }.getOrDefault("Drift")
+
+    /** Quiet check (at most every 6 h). A new version is mentioned once on the home screen, then lives in Settings. */
+    private fun checkForUpdate(force: Boolean) {
+        if (!SelfUpdate.supported) return
+        SelfUpdate.check(this, force) { u ->
+            if (u == null || sheets.isNotEmpty()) return@check
+            val prefs = getSharedPreferences("drift", MODE_PRIVATE)
+            if (prefs.getLong("update_hinted", 0) == u.versionCode) return@check
+            prefs.edit().putLong("update_hinted", u.versionCode).apply()
+            focusLabel.text = "Drift ${u.versionName} is available  ·  Settings"
+        }
+    }
+
+    private fun openUpdate(u: Update) {
+        val p = panel("Update")
+        fun para(t: String, a: Float = 0.8f) = text(14f, "sans-serif", a).apply {
+            setShadowLayer(0f, 0f, 0f, 0); text = t; setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(18), 0, dp(18), dp(14))
+        }
+        p.addView(para("Drift ${u.versionName} is available (you have ${versionLabel().removePrefix("Drift ")})."))
+        if (u.notes.isNotBlank()) p.addView(para(u.notes, 0.65f))
+        val status = para("Android will ask you to confirm the install. Your settings are kept.", 0.5f)
+        p.addView(status)
+        p.action("Update now") { SelfUpdate.install(this, u) { msg -> status.text = msg } }
+        p.action("Later") { closeSheet() }
+        openSheet(p, widthDp = 520)
     }
 
     // ---------------------------------------------------------------- now playing access
