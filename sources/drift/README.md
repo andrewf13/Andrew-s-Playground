@@ -9,7 +9,7 @@ no recommendation rows and no profiles.
 
 ## ⬇ Download
 
-**[Download Drift (latest: 2.8, APK, 370 KB)](https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk)**. Works on Android TV 9 or newer, including the NVIDIA Shield, Chromecast with Google TV, most Google TV boxes and TVs such as Sony Bravia.
+**[Download Drift (latest: 2.9, APK, 380 KB)](https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk)**. Works on Android TV 9 or newer, including the NVIDIA Shield, Chromecast with Google TV, most Google TV boxes and TVs such as Sony Bravia.
 
 **Install it using only the TV remote:**
 
@@ -27,7 +27,7 @@ no recommendation rows and no profiles.
    - **Settings → Screen & clock → Fade to → Dim when music plays:** for night listening.
 
 Each TV keeps its own settings. There's no account, and nothing is shared between devices or sent anywhere.
-**Updates arrive by themselves** (from version 2.8). Drift checks this page every few hours, and when there's a new version it says so on the home screen and in **Settings → System**. Choose *Update now* and confirm. The first time, Android asks you to allow "Install unknown apps" for Drift. If you're on 2.2 or older, install 2.8 once from the address above; your settings are kept.
+**Updates arrive by themselves** (from version 2.8). Drift checks this page every few hours, and when there's a new version it says so on the home screen and in **Settings → System**. Choose *Update now* and confirm. The first time, Android asks you to allow "Install unknown apps" for Drift. If you're on 2.2 or older, install the latest version once from the address above; your settings are kept.
 
 [See it in action on the Playground →](https://andrewf13.github.io/Andrew-s-Playground/play.html?project=drift-tv-launcher)
 
@@ -188,11 +188,11 @@ Drift doesn't read your notifications. It only uses this access to read the medi
 
 ## Settings (the ≡ tile)
 
-Settings has five topics. Each opens its own short panel; Back returns to the list.
+Settings has two panels: five topics on the left, and the settings for whichever topic is highlighted on the right. Press Right or OK to go into the right panel; Left or Back returns to the topics, and Back again closes Settings.
 
 | Topic | Setting | Options |
 |---|---|---|
-| **Background** | Scenes | Everything · Earth & sea · Cities · Space · Calm · Custom… |
+| **Background** | Scenes | Everything (nature, sea, cities, space) · Earth & sea · Cities · Space · Calm (abstract, fireplace) · Custom… |
 | | Background | Aerial video · Aerial still (pauses on one real aerial frame) · Plain |
 | | Aerial quality | 1080p (default, lightest on the Chromecast) · 4K |
 | | Match time of day | Off (default) · On: night scenes at night, sunsets in the evening |

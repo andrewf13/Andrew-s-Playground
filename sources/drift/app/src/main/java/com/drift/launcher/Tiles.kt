@@ -143,4 +143,122 @@ fun Context.sheetRow(title: String, value: String? = null, sub: String? = null):
     return row
 }
 
-fun FrameLayout.setRowValue(v: String) { (findViewWithTag<TextView>("value"))?.text = v }
+fun android.view.ViewGroup.setRowValue(v: String) { (findViewWithTag<TextView>("value"))?.text = v }
+fun android.view.ViewGroup.setRowSub(v: String) { (findViewWithTag<TextView>("sub"))?.text = v }
+
+const val ACCENT = 0xFF80DACB.toInt()
+private const val INK = 0xFF0B0F17.toInt()
+
+/**
+ * The tick box (checklist) or round button (presets) at the edge of a row, as in the 2.8 mock-ups:
+ * off is a grey outline; on is filled in the accent colour; both turn dark when the row is focused.
+ */
+class Mark(ctx: Context, private val round: Boolean) : View(ctx) {
+    var on = false
+        set(v) { field = v; invalidate() }
+    var inverted = false
+        set(v) { field = v; invalidate() }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); val size = minOf(w, h)
+        val cx = w / 2; val cy = h / 2
+        val outline = if (inverted) 0x800B0F17.toInt() else 0x80FFFFFF.toInt()
+        val fill = if (inverted) INK else ACCENT
+        paint.style = android.graphics.Paint.Style.STROKE
+        if (round) {
+            paint.strokeWidth = if (on) size * 0.32f else size * 0.1f
+            paint.color = if (on) fill else outline
+            c.drawCircle(cx, cy, (size - paint.strokeWidth) / 2, paint)
+            return
+        }
+        val stroke = size * 0.1f
+        val r = android.graphics.RectF(cx - size / 2 + stroke / 2, cy - size / 2 + stroke / 2, cx + size / 2 - stroke / 2, cy + size / 2 - stroke / 2)
+        if (on) {
+            paint.style = android.graphics.Paint.Style.FILL; paint.color = fill
+            c.drawRoundRect(r, size * 0.22f, size * 0.22f, paint)
+            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = size * 0.12f
+            paint.strokeCap = android.graphics.Paint.Cap.ROUND; paint.strokeJoin = android.graphics.Paint.Join.ROUND
+            paint.color = if (inverted) ACCENT else INK
+            path.reset()
+            path.moveTo(cx - size * 0.24f, cy + size * 0.02f); path.lineTo(cx - size * 0.06f, cy + size * 0.2f); path.lineTo(cx + size * 0.26f, cy - size * 0.18f)
+            c.drawPath(path, paint)
+        } else {
+            paint.strokeWidth = stroke; paint.color = outline
+            c.drawRoundRect(r, size * 0.22f, size * 0.22f, paint)
+        }
+    }
+}
+
+/**
+ * A richer sheet row: optional lead view (a colour swatch or a tick box), title with an optional
+ * line under it, then an optional value and an optional mark (round button) on the right.
+ * Focused rows turn white with dark text, like sheetRow. [onFocus] is called on every focus change.
+ */
+fun Context.richRow(
+    title: String,
+    sub: String? = null,
+    value: String? = null,
+    lead: View? = null,
+    mark: Mark? = null,
+    titleColor: Int = Color.WHITE,
+    onFocus: ((Boolean) -> Unit)? = null,
+): LinearLayout {
+    val r = dp(12).toFloat()
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = r; setColor(Color.WHITE) })
+            addState(intArrayOf(), GradientDrawable().apply { cornerRadius = r; setColor(Color.TRANSPARENT) })
+        }
+        isFocusable = true; isClickable = true
+        setPadding(dp(14), dp(9), dp(16), dp(9))
+    }
+    if (lead != null) row.addView(lead, (lead.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(dp(18), dp(18))).apply { rightMargin = dp(14) })
+    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val t = TextView(this).apply {
+        text = title; tag = "title"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    col.addView(t)
+    val s = sub?.let { TextView(this).apply {
+        text = it; tag = "sub"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setPadding(0, dp(2), 0, 0)
+    } }
+    s?.let { col.addView(it) }
+    row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    val v = value?.let { TextView(this).apply {
+        text = it; tag = "value"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setPadding(dp(12), 0, 0, 0)
+    } }
+    v?.let { row.addView(it) }
+    if (mark != null) row.addView(mark, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(14) })
+    val leadMark = lead as? Mark
+    val paint = { focused: Boolean ->
+        t.setTextColor(if (focused) INK else titleColor)
+        s?.setTextColor(if (focused) 0x990B0F17.toInt() else 0x80FFFFFF.toInt())
+        v?.setTextColor(if (focused) 0xB30B0F17.toInt() else 0x99FFFFFF.toInt())
+        mark?.inverted = focused
+        leadMark?.inverted = focused
+    }
+    paint(false)
+    row.setOnFocusChangeListener { _, f -> paint(f); onFocus?.invoke(f) }
+    return row
+}
+
+/** A rounded colour swatch for a preset row (stands in for a thumbnail, as in the mock-up). */
+fun Context.swatch(colors: IntArray, orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TL_BR, glyph: String? = null): View {
+    val bg = GradientDrawable(orientation, colors).apply { cornerRadius = dp(7).toFloat() }
+    val v: View = if (glyph == null) View(this) else TextView(this).apply {
+        text = glyph; gravity = Gravity.CENTER; setTextColor(0x99FFFFFF.toInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+    }
+    v.background = bg
+    v.layoutParams = LinearLayout.LayoutParams(dp(58), dp(34))
+    return v
+}

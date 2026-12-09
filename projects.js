@@ -4,7 +4,7 @@ window.PROJECTS = [
   "title": "Drift: A Quiet TV Home Screen",
   "category": "Apps",
   "kind": "Android TV launcher",
-  "edition": "v2.8 · Shield, Google TV & TVs",
+  "edition": "v2.9 · Shield, Google TV & TVs",
   "description": "A minimal Android TV launcher: 4K aerial scenes you choose (nature, sea, cities, space) behind a thin clock, one row of favourites and your TV inputs, now playing for music and a near-black night mode. Download the APK, set it up with the remote, and it keeps itself up to date.",
   "controls": "Android TV · APK",
   "file": "artifacts/drift-tv-launcher.html",

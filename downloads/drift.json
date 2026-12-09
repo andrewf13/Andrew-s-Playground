@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "2.8",
+  "versionCode": 23,
+  "versionName": "2.9",
   "apk": "https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk",
-  "sha256": "1608e14a127ef1860f1d324dcc4649d1f3ec6935c65eca6e1ff9c17f5c1d493c",
-  "notes": "Simpler Settings in five topics, Scenes presets (Everything, Earth & sea, Cities, Space, Calm), Apple's 4K aerials back, and Home now goes straight to Drift."
+  "sha256": "92e89de14cc89782cc972430b15c0fc907862e40666cd3219f2fb476b42b4f90",
+  "notes": "Settings in two side-by-side panels, and Scenes presets with colour swatches and video counts. Everything is now nature, sea, cities and space; Abstract and Fireplace are under Calm."
 }
