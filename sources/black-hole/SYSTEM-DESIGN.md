@@ -6,11 +6,13 @@ Follows the approved [PLAN.md](PLAN.md). Screens are in [mockups.html](mockups.h
 
 | File | What it is |
 | --- | --- |
-| `concept.html` | Playable concept. One file, no internet needed. |
+| `game.html` | The full game, built into one file. No internet needed. |
+| `game/` | Source of the full game: TypeScript, Vite and three.js. See its [README](game/README.md). |
+| `concept.html` | The first playable concept, kept for comparison. |
 | `mockups.html` | Mock-ups of the full game's screens. One file. |
-| `src/` | Editable sources. `python3 src/build.py` rebuilds both. |
+| `src/` | Editable sources. `python3 src/build.py` rebuilds the concept and mock-ups. |
 
-The concept proves the riskiest parts: the black hole drawing, falling through the horizon, rewind, touch controls and the tone of the jokes. It uses plain WebGL 2 with no libraries. The full game moves to TypeScript, Vite and three.js as planned; the shader and physics move across nearly unchanged.
+The concept proves the riskiest parts: the black hole drawing, falling through the horizon, rewind, touch controls and the tone of the jokes. It uses plain WebGL 2 with no libraries. The full game uses TypeScript, Vite and three.js; the shader and physics moved across nearly unchanged.
 
 ## Shape of the system
 
@@ -85,12 +87,12 @@ These get a "Made up for the game" note in the full version.
 
 | Item | Target |
 | --- | --- |
-| Simulation | Fixed 60 steps a second (the concept uses variable steps) |
+| Simulation | Fixed 60 steps a second |
 | Drawing | 60 frames a second on computers, 30 or better on phones |
 | Main lever | The black hole is drawn at 30% to 125% of screen size, adjusted automatically. Panels and ship stay sharp. |
-| Second lever | Fewer steps per ray: 150 now, about 90 on low |
+| Second lever, not built yet | Fewer steps per ray: 150 now, about 90 on low |
 | Third lever, if needed | Precomputed light paths, following Bruneton |
-| Download | Under 5 MB for the full game; the concept is about 0.1 MB |
+| Download | About 0.7 MB for the full game, 0.2 MB compressed |
 
 Phone speed has not been measured on a real device yet. That is the first thing to check.
 
@@ -104,21 +106,19 @@ Adding a mission means adding a file, not code.
 
 ```json
 {
-  "id": "not-lag",
+  "id": "lag",
   "title": "It's Not Lag",
   "brief": { "do": "...", "happens": "...", "minutes": 4, "done": "..." },
-  "start": { "r": 6, "hole": "giant" },
+  "start": { "p": [0, 2, 7] },
   "steps": [
-    { "say": "Hover under 2.0", "until": { "all": [{ "r<": 2 }, { "gainMinutes>": 10 }] } },
-    { "say": "Fly back above 6.0", "until": { "r>": 6 } }
-  ],
-  "hints": ["nudge", "clue", "answer"],
-  "teaches": ["clock"],
-  "unlocks": ["glowing-disk"]
+    { "title": "Go low", "text": "Hover under 2.0 until Home is 10 minutes ahead.",
+      "until": { "below": 2, "gain": 10 }, "fact": "clock", "hints": ["nudge", "clue", "answer"] },
+    { "title": "Come home", "text": "Fly back above 6.0.", "until": { "above": 6 } }
+  ]
 }
 ```
 
-Facts carry `text`, `more` and `kind` (`known`, `predicted` or `made-up`). A fact without a kind fails the build. Secrets sit in their own file so jokes can be swapped when they stop being funny.
+Facts carry `text`, `more` and `kind` (`known`, `predicted` or `made-up`). A fact without a kind fails the tests. Missions are never locked: later ones say "Skip to". Secrets sit in their own file so jokes can be swapped when they stop being funny.
 
 ## Screens
 
@@ -140,18 +140,20 @@ stateDiagram-v2
 
 ## Controls
 
-| Action | Touch | Keyboard | Gamepad (planned) |
+| Action | Touch | Keyboard | Gamepad (not yet tried on a real one) |
 | --- | --- | --- | --- |
 | Steer | Drag anywhere | Arrows, A and D, mouse drag | Left stick |
 | Go, Back | Hold buttons | W, S | Triggers |
 | Light, Probe | Tap | F, E | X, A |
 | Camera | Tap | C | Y |
 | Rewind | Hold | R | Left bumper |
+| Hint | Tap | H | |
+| Place a block | Tap | B | B |
 | Menu | Tap | Escape | Start |
 
 ## Saving and privacy
 
-Settings, discoveries, secrets, missions and sandbox worlds live in the browser's own storage under a version number. Older saves are upgraded, never wiped. Nothing is sent anywhere. The game still runs if storage is blocked. A sandbox world can be exported as a small file to share by hand.
+Settings, discoveries, secrets, missions and sandbox worlds live in the browser's own storage under a version number. Older saves are upgraded, never wiped. Nothing is sent anywhere. The game still runs if storage is blocked. Exporting a sandbox world as a file is a later addition.
 
 ## Testing
 
@@ -178,7 +180,9 @@ Vite builds static files, Vercel serves them, and each branch gets a preview lin
 
 ## Next stage
 
-1. Try the concept on the real tablet, computer and phone. Note the speed and what got a laugh.
-2. Set up the TypeScript project and move the physics across with tests.
-3. Build the mission runner, the shaft, the briefing and Flight School.
-4. Rebuild "It's Not Lag" as the first full mission.
+All nine missions, the sandbox, discoveries and secrets are built. What is left:
+
+1. Play it on the real tablet, computer and phone. Note the speed, where it gets confusing and what got a laugh.
+2. Tune mission difficulty from that session.
+3. Put it on Vercel and link it from the Playground.
+4. Later: spinning black holes, sharing sandbox worlds, two black holes at once, Unreal.

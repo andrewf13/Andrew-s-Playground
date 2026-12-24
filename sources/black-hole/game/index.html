@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Never dig straight down</title>
+<meta name="claude:search" content="A black hole flight game with nine missions, a sandbox and hidden secrets. The player steers a blocky spaceship, bends light, surfs a glowing disk, smelts a star, falls through the horizon and rewinds. Real physics, dark purple pixel-block look. Space simulator, voxel game, physics lessons.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07060f">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud" hidden>
+  <div id="top">
+    <div class="slab clock s"><small>Ship clock</small><b id="cs"></b></div>
+    <div class="slab clock h"><small>Home clock</small><b id="ch"></b></div>
+    <button class="slab sq" data-do="pause" aria-label="Menu" id="menuB"></button>
+  </div>
+  <div id="left">
+    <div class="wood" id="goal"><div><b id="g1"></b><span id="g2"></span></div><button class="slab" id="hint" data-do="hint">Hint</button></div>
+    <button class="slab" id="card" data-do="card" hidden><b></b><span class="t"></span><span class="tag"></span></button>
+  </div>
+  <div id="shaft"><div class="slab bar"></div><div id="marks"></div><i id="dot"></i><button id="dist" data-do="dist" aria-label="Distance from the centre"></button></div>
+  <div id="aim"></div><div id="arrow" hidden></div><div id="meter" class="slab" hidden></div>
+  <div id="steer">Drag here to steer</div>
+  <div id="stick" hidden><i></i></div>
+  <div id="thr"><button class="slab go" id="placeB" data-do="place" hidden>Place</button><button class="slab" id="goB"></button><button class="slab" id="bkB"></button></div>
+  <div id="bar"></div>
+</div>
+<main id="screen"></main>
+<div id="live" class="sr" aria-live="polite"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+[
+ {"id":"school","title":"Flight School","tag":"Learn to fly","icon":"cam","kind":"flight",
+  "brief":{"do":"Steer through three floating rings, then try the camera and rewind.","happens":"Nothing here can hurt you. The black hole stays far away.","minutes":2,"done":"You have used rewind."},
+  "start":{"p":[3,3,17],"gates":[[2,2.8,13.5],[-1.5,3.6,11.5],[-5,2.4,10.5]]},
+  "steps":[
+   {"title":"Look around","text":"Drag anywhere on the view to turn.","until":{"turned":0.6}},
+   {"title":"Fly through the rings","text":"Point at the glowing ring and hold Go.","until":{"gates":3},"hints":["The next ring is the bright one. The others are dim.","Let go of Go while you turn, then hold it again.","The small arrow at the edge of the screen points to the next ring."]},
+   {"title":"Change your view","text":"Tap Camera to see from the cockpit.","until":{"camera":1}},
+   {"title":"Undo time","text":"Hold Rewind.","until":{"rewound":2},"hints":["Keep holding it. Watch the clocks run backwards."]}]},
+ {"id":"furnace","title":"The Furnace","tag":"Break a star","icon":"star","kind":"furnace",
+  "brief":{"do":"Keep a giant star alive by smelting its elements.","happens":"The star gets hotter and changes colour. At the end it collapses.","minutes":3,"done":"You make iron."},"steps":[],"teaches":["iron","birth"]},
+ {"id":"bent","title":"Bent Light","tag":"One star, two places","icon":"light","kind":"flight",
+  "brief":{"do":"Put a black hole in front of a bright teal star.","happens":"The gas disk is switched off so you can see clearly. The star will split and stretch.","minutes":3,"done":"The star becomes a ring."},
+  "start":{"p":[7,4,10],"disk":false,"star":[0.35,0.22,-1],"gates":[[-3.9,-2.45,11.13]]},
+  "steps":[
+   {"title":"Go to the ring","text":"Fly to the floating ring, off to the left.","until":{"gates":1},"hints":["The arrow at the edge of the screen points to it.","Turn left until you see the glowing ring, then hold Go."]},
+   {"title":"See double","text":"Look back at the black hole. Can you find the teal star twice?","until":{"line":14,"lookHole":14,"hold":2.5},"fact":"lens","hints":["Turn so the black circle is in the middle of the view."]},
+   {"title":"Make a ring","text":"Drift sideways until the teal light joins up all the way around.","until":{"line":2.6,"lookHole":20,"hold":1},"fact":"ring","meter":"line","hints":["Watch the line-up number. Smaller is better.","If the teal light is brighter on the left, move left.","Turn left or right, tap Go briefly, then look back at the hole. Get the number under 2.6."]}]},
+ {"id":"lag","title":"It's Not Lag","tag":"Beat the clock","icon":"rewind","kind":"flight",
+  "brief":{"do":"Hover close to the hole, then fly back out and compare clocks.","happens":"The view gets darker as you go lower. Your ship is safe above 1.1.","minutes":2,"done":"Home is 10 minutes ahead and you are back above 6."},
+  "start":{"p":[0,2,7]},
+  "steps":[
+   {"title":"Go low","text":"Hover under 2.0 until Home is 10 minutes ahead.","until":{"below":2,"gain":10},"fact":"clock","meter":"gain","hints":["Lower is faster. Try 1.5.","Let go of Go to hover. The engine holds you there."]},
+   {"title":"Come home","text":"Fly back above 6.0.","until":{"above":6},"hints":["Hold Back. Or turn around and hold Go."]}]},
+ {"id":"disk","title":"The Glowing Disk","tag":"Surf hot gas","icon":"hole","kind":"flight",
+  "brief":{"do":"Drop into the gas and let it carry you around.","happens":"It is bright, and the gas pushes the ship sideways. Your made-up shield handles the heat.","minutes":3,"done":"You reach the inside edge of the disk."},
+  "start":{"p":[0,2.2,10.5]},
+  "steps":[
+   {"title":"Get in the gas","text":"Fly down into the glowing blocks.","until":{"riding":true},"hints":["Point just below the black circle and hold Go."]},
+   {"title":"Surf","text":"Let go of everything. Ride half a lap.","until":{"rode":180},"fact":"disk","meter":"rode","hints":["Stay level with the blocks. If you slide out, dip back in.","Closer in is faster. The gas has to hurry there to stay up."]},
+   {"title":"Find the edge","text":"Fly inwards until the blocks stop.","until":{"below":2.95},"fact":"isco","hints":["Point at the black circle and hold Go."]}]},
+ {"id":"circles","title":"Light Goes in Circles","tag":"Balance a light ray","icon":"light","kind":"flight",
+  "brief":{"do":"Fire light so close to the hole that it goes all the way around.","happens":"Your aim cross changes colour. Orange means swallowed, teal means it will loop.","minutes":4,"done":"One light ray makes a full loop."},
+  "start":{"p":[0,1.4,5]},"aim":true,
+  "steps":[
+   {"title":"Bend it","text":"Aim just outside the black circle and tap Light. Bend it 90 degrees.","until":{"bend":90},"hints":["Closer to the black circle bends more.","If it gets swallowed, aim a tiny bit further out."]},
+   {"title":"Stand where light orbits","text":"Hover between 1.45 and 1.6.","until":{"above":1.45,"below":1.6,"hold":1.5},"fact":"photon","hints":["Go slowly near the end. Tap Go in short bursts."]},
+   {"title":"Full loop","text":"Look along the edge of the dark and tap Light when the cross turns teal.","until":{"loops":1},"hints":["Turn until half the view is black and half is stars.","Move your aim slowly across the edge. The teal spot is thin.","It is easier from further out. Back up to 4.0 and aim at the thin bright line."]}]},
+ {"id":"spaghetti","title":"Spaghetti Lab","tag":"Stretch things","icon":"probe","kind":"lab",
+  "brief":{"do":"Lower two test ships towards two black holes.","happens":"One ship will stretch and come apart. Nobody is on board.","minutes":2,"done":"You work out which hole is safer."},"steps":[],"teaches":["tide","gentle"]},
+ {"id":"dig","title":"Never Dig Straight Down","tag":"Cross the edge","icon":"back","kind":"flight",
+  "brief":{"do":"Fly into a giant black hole and see what is inside.","happens":"The view goes dark ahead. There is no crash and no loud noise. The last part takes 28 seconds.","minutes":3,"done":"You rewind back out."},
+  "start":{"p":[0,1.8,6]},
+  "steps":[
+   {"title":"Ignore the sign","text":"Point at the black part and hold Go.","until":{"inside":true},"fact":"horizon","hints":["Keep going. Under 1.08 your engine gives up and you fall."]},
+   {"title":"Look back out","text":"Turn right around. That is everything you left behind.","until":{"lookOut":0.6,"inside":true,"orDead":true},"hints":["Drag to one side and hold until you see stars."]},
+   {"title":"Wait for the centre","text":"Nothing you do can stop it now. Hold Go to get there sooner.","until":{"dead":true},"fact":"centre"},
+   {"title":"Undo everything","text":"Tap Rewind.","until":{"above":1.3}}]},
+ {"id":"unknown","title":"The Unknown","tag":"Choose an ending","icon":"lock","kind":"endings",
+  "brief":{"do":"Fall in once more and choose what happens at the centre.","happens":"You get three doors. Each says how sure science is.","minutes":2,"done":"You try any ending. You can come back for the others."},
+  "start":{"p":[0,1.8,6],"fallIn":true},
+  "steps":[{"title":"Falling","text":"Look around. Your choices are coming.","until":{"ending":true}}],"teaches":["white"]}
+]
