@@ -1,0 +1,12 @@
+:root{color-scheme:dark;--void:#07060f;--slab:#3a2f63;--hi:#7a69bd;--lo:#1b1437;--deep:#251c47;--bone:#f6eedd;--ship:#6ee7e4;--home:#ffa04d;--sign:#b9824a;--signlo:#6b4320;--signhi:#e0ac6f;--bad:#ff6b6b}
+*{box-sizing:border-box;min-width:0}
+.slab{background:var(--slab);color:var(--bone);border:3px solid;border-color:var(--hi) var(--lo) var(--lo) var(--hi);outline:2px solid #0b0818}
+.wood{background:var(--sign);color:#22130a;border:3px solid;border-color:var(--signhi) var(--signlo) var(--signlo) var(--signhi);outline:2px solid #22130a}
+.px{font-variant-ligatures:none;font-family:'Pixelify Sans',ui-monospace,monospace;font-weight:600;letter-spacing:0}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button.slab:active,button.slab.on{border-color:var(--lo) var(--hi) var(--hi) var(--lo);background:var(--deep)}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ic{display:block;width:27px;height:27px;shape-rendering:crispEdges}
+.clock{padding:5px 9px;line-height:1.05}.clock small{display:block;font:13px 'Atkinson Hyperlegible',sans-serif}.clock b{font-size:21px;font-variant-numeric:tabular-nums}
+.clock.s b{color:var(--ship)}.clock.h b{color:var(--home)}
+.tag{display:inline-block;font-size:13px;padding:1px 7px;margin-top:7px;background:var(--lo);color:var(--bone)}
