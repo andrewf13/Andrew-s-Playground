@@ -10,6 +10,7 @@ No account or installation needed.
 
 | Project | What’s inside |
 | --- | --- |
+| [The Long Fall: Milky Way meets Andromeda](https://andrewf13.github.io/Andrew-s-Playground/play.html?project=the-long-fall) | A five-minute cinematic simulation of our galaxy colliding with Andromeda over 4.5 billion years, computed live from gravity, with a generative orchestral score and science notes. |
 | [Pull-up Muscle Map](https://andrewf13.github.io/Andrew-s-Playground/play.html?project=pull-up-muscle-map) | A 3D figure whose muscles heat up through a pull-up. Orbit, slow it down, compare good and poor form, and change weight and height. A teaching model, with sources on the page. Body adapted from BodyParts3D, © The Database Center for Life Science, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | [Drift: A Quiet TV Home Screen](https://andrewf13.github.io/Andrew-s-Playground/play.html?project=drift-tv-launcher) | A minimal Android TV launcher with 4K aerial scenes by theme, HDMI inputs, now playing, a night-listening dim mode and automatic updates. [Download the APK](https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk) · [source](sources/drift). |
 | [Wollstonecraft in Bloom](https://andrewf13.github.io/Andrew-s-Playground/artifacts/wollstonecraft-in-bloom.html) | A neighbourhood flower walk: one mapped Hazelbank Road stop, Andrew’s photograph, an annotated botanical illustration and walking directions. |
