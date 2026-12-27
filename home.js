@@ -11,7 +11,7 @@ for(const p of window.PROJECTS){
  grid.appendChild(card);
 }
 const iframe=document.querySelector('.preview-frame iframe');
-if(iframe){const fit=()=>{iframe.style.transform=`scale(${iframe.parentElement.clientWidth/800})`;};new ResizeObserver(fit).observe(iframe.parentElement);fit();}
+if(iframe){const fit=()=>{const box=iframe.parentElement,scale=Math.max(box.clientWidth/800,box.clientHeight/600);iframe.style.transform=`translate(${(box.clientWidth-800*scale)/2}px,${(box.clientHeight-600*scale)/2}px) scale(${scale})`;};new ResizeObserver(fit).observe(iframe.parentElement);fit();}
 const buttons=[...document.querySelectorAll('[data-filter]')];
 function applyFilter(value){if(!buttons.some(b=>b.dataset.filter===value))value='All';for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.filter===value));let count=0;for(const card of grid.children){card.hidden=value!=='All'&&card.dataset.category!==value;if(!card.hidden)count++;}document.getElementById('showing').textContent=count+' projects';}
 for(const b of buttons)b.addEventListener('click',()=>{applyFilter(b.dataset.filter);try{sessionStorage.setItem('playground-filter',b.dataset.filter)}catch(e){}});
