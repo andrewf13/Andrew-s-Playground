@@ -1,5 +1,20 @@
 window.PROJECTS = [
 {
+  "id": "pull-up-muscle-map",
+  "title": "Pull-up Muscle Map",
+  "category": "Apps",
+  "kind": "3D exercise anatomy",
+  "edition": "Good form vs poor form",
+  "description": "Watch a 3D figure do a pull-up while its muscles heat from pale to deep red. Orbit around it, slow the rep, compare good and poor form side by side, and change body weight, added weight and height.",
+  "controls": "3D · WebGL · Touch",
+  "file": "artifacts/pull-up-muscle-map.html",
+  "line1": "PULL-UP",
+  "line2": "MUSCLE MAP",
+  "year": "2026",
+  "number": "12",
+  "bytes": 6563674
+},
+{
   "id": "drift-tv-launcher",
   "title": "Drift: A Quiet TV Home Screen",
   "category": "Apps",
