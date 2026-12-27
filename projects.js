@@ -11,8 +11,38 @@ window.PROJECTS = [
   "line1": "THE LONG",
   "line2": "FALL",
   "year": "+4.5 Gyr",
+  "number": "13",
+  "bytes": 76983
+},
+{
+  "id": "pull-up-muscle-map",
+  "title": "Pull-up Muscle Map",
+  "category": "Apps",
+  "kind": "3D exercise anatomy",
+  "edition": "Good form vs poor form",
+  "description": "Watch a 3D figure do a pull-up while its muscles heat from pale to deep red. Orbit around it, slow the rep, compare good and poor form side by side, and change body weight, added weight and height.",
+  "controls": "3D · WebGL · Touch",
+  "file": "artifacts/pull-up-muscle-map.html",
+  "line1": "PULL-UP",
+  "line2": "MUSCLE MAP",
+  "year": "2026",
+  "number": "12",
+  "bytes": 6563674
+},
+{
+  "id": "drift-tv-launcher",
+  "title": "Drift: A Quiet TV Home Screen",
+  "category": "Apps",
+  "kind": "Android TV launcher",
+  "edition": "v2.9 · Shield, Google TV & TVs",
+  "description": "A minimal Android TV launcher: 4K aerial scenes you choose (nature, sea, cities, space) behind a thin clock, one row of favourites and your TV inputs, now playing for music and a near-black night mode. Download the APK, set it up with the remote, and it keeps itself up to date.",
+  "controls": "Android TV · APK",
+  "file": "artifacts/drift-tv-launcher.html",
+  "line1": "DRIFT",
+  "line2": "TV LAUNCHER",
+  "year": "2026",
   "number": "11",
-  "bytes": 76745
+  "bytes": 14962
 },
 {
   "id": "wollstonecraft-in-bloom",

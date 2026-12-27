@@ -142,7 +142,7 @@ dialog .close{position:sticky;top:0;float:right;margin:-8px -10px 0 0}
  <dl class="readouts">
   <dt>Time from now</dt><dd class="big" id="r-time">Today</dd>
   <dt>Between galaxies</dt><dd id="r-dist">—</dd>
-  <dt>Closing speed</dt><dd id="r-speed">—</dd>
+  <dt id="r-speed-label">Closing speed</dt><dd id="r-speed">—</dd>
   <dt>Sun from centre</dt><dd id="r-sun">—</dd>
  </dl>
 </header>
@@ -783,12 +783,12 @@ const up=e=>{ptrs.delete(e.pointerId);pinch=0;if(!ptrs.size)canvas.classList.rem
 canvas.addEventListener('wheel',e=>{e.preventDefault();user.zoom=clamp(user.zoom+e.deltaY*0.0012,-2.5,2.5);user.last=performance.now();},{passive:false});
 
 function readout(T){
- S.centreAt(TAB,T,C);const sep=Math.hypot(C[3]-C[0],C[4]-C[1],C[5]-C[2]),vr=Math.hypot(C[9]-C[6],C[10]-C[7],C[11]-C[8])*S.KMS;
+ S.centreAt(TAB,T,C);const sep=Math.hypot(C[3]-C[0],C[4]-C[1],C[5]-C[2]),closing=-((C[3]-C[0])*(C[9]-C[6])+(C[4]-C[1])*(C[10]-C[7])+(C[5]-C[2])*(C[11]-C[8]))/Math.max(sep,1e-6)*S.KMS; // along the line between them; negative once they swing apart
  const ly=x=>x>=1e6?(x/1e6).toFixed(2)+' million ly':Math.round(x/1000).toLocaleString('en')+',000 ly';
  $('r-time').textContent=T<0.5?'Today':T<1000?'+'+Math.round(T)+' million years':'+'+(T/1000).toFixed(2)+' billion years';
  const merged=T>EV.merged+40;
  $('r-dist').textContent=merged?'Merged':ly(sep*S.KPC_LY);
- $('r-speed').textContent=merged?'—':Math.round(vr)+' km/s';
+ $('r-speed-label').textContent=!merged&&closing<-0.5?'Moving apart':'Closing speed';$('r-speed').textContent=merged?'—':Math.round(Math.abs(closing))+' km/s';
  const ref=T<4600?[C[0],C[1],C[2]]:[0,0,0],sd=Math.hypot(pos[0]-ref[0],pos[1]-ref[1],pos[2]-ref[2])*S.KPC_LY;$('r-sun').textContent=Math.round(sd/100)*100>=1000?Math.round(sd/1000).toLocaleString('en')+',000 ly':'—';
 }
 function showCaption(f){
