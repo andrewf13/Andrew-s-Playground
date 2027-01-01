@@ -2,15 +2,18 @@ package com.drift.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.PixelCopy
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -168,6 +171,9 @@ object Aerials {
 
     /** Clip counts per loaded source, in load order (for the source ticks). */
     fun sourceCounts(): Map<String, Int> = allClips.groupingBy { it.source }.eachCount()
+
+    /** Still one of the videos the current choices allow (see [LastFrame]). */
+    fun allows(c: Clip) = clips.any { it === c }
 
     fun next(store: Store): Clip? {
         if (clips.isEmpty()) return null
@@ -425,7 +431,13 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
     FrameLayout(ctx), SurfaceHolder.Callback {
 
     private val surface = SurfaceView(ctx)
-    private val veil = View(ctx).apply { setBackgroundResource(R.drawable.window_bg) }
+    /** Over the video while it loads or changes: the last frame, or the dusk gradient when there isn't one. */
+    private val veil = ImageView(ctx).apply { setBackgroundResource(R.drawable.window_bg); scaleType = ImageView.ScaleType.CENTER_CROP }
+    private val copies = Handler(Looper.getMainLooper())
+    private var rendered = false       // the current player has put a picture on the surface
+    private var changing = false
+    private var resumeAt = 0
+    private val snapshot = object : Runnable { override fun run() { capture {}; main.postDelayed(this, 30_000) } }
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null      // on screen
     private var playingClip: Clip? = null
@@ -446,25 +458,54 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(veil, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         surface.holder.addCallback(this)
+        if (store.background != "plain") LastFrame.load(ctx) { if (!rendered) veil.setImageBitmap(it) }
     }
 
     fun start() {
         wanted = true
-        if (store.background == "plain") { stopPlayer(); veil.alpha = 1f; onCaption(""); return }
+        if (store.background == "plain") { stopPlayer(); veil.setImageDrawable(null); onCaption(""); return }
+        if (!rendered) LastFrame.picture?.let { veil.setImageBitmap(it) }
         Aerials.ensure(context, store) { if (wanted && player == null) play() }
     }
 
-    fun stop() { wanted = false; stopPlayer() }
+    fun stop() {
+        if (rendered) { LastFrame.clip = playingClip; LastFrame.positionMs = runCatching { player?.currentPosition }.getOrNull() ?: 0 }
+        wanted = false
+        stopPlayer()
+        LastFrame.picture?.let { if (store.background != "plain") veil.setImageBitmap(it) }
+        LastFrame.save(context)
+    }
+
+    /** Keep the frame on screen in [LastFrame]. Always calls [done], within a quarter of a second, saying whether it's fresh. */
+    fun capture(done: (Boolean) -> Unit) {
+        if (!rendered || !surface.holder.surface.isValid) { done(false); return }
+        var finished = false
+        fun finish(b: Bitmap?) {
+            if (finished) return
+            finished = true
+            if (b != null) LastFrame.picture = b
+            done(b != null)
+        }
+        runCatching {
+            val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            PixelCopy.request(surface, b, { result -> finish(b.takeIf { result == PixelCopy.SUCCESS }) }, copies)
+            copies.postDelayed({ finish(null) }, 250)
+        }.onFailure { finish(null) }
+    }
 
     fun skip() {
         if (!wanted || store.background == "plain") return
-        advance(350)
+        advance()
     }
 
     /** Cold start: nothing buffered yet, so stream the first clip straight onto the surface. */
     private fun play() {
         if (!wanted || !hasSurface || player != null || store.background == "plain") return
-        val clip = Aerials.next(store) ?: return
+        // Carry on where the home screen or screensaver left off; otherwise a new one.
+        val again = LastFrame.clip?.takeIf { Aerials.allows(it) }
+        resumeAt = if (again != null) LastFrame.positionMs else 0
+        LastFrame.clip = null
+        val clip = again ?: Aerials.next(store) ?: return
         val url = clip.url(store.quality) ?: return
         val mp = MediaPlayer()
         player = mp
@@ -482,23 +523,37 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
         mp.setVolume(0f, 0f)
         mp.setScreenOnWhilePlaying(false)
         mp.setOnVideoSizeChangedListener { p, w, h -> if (p === player) { videoW = w; videoH = h; fit() } }
-        mp.setOnPreparedListener { p -> if (p === player) p.start() else if (p === next) nextReady = true }
+        mp.setOnPreparedListener { p -> if (p === player) begin(p) else if (p === next) nextReady = true }
         mp.setOnInfoListener { p, what, _ ->
             if (p === player && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) rendering(p)
             false
         }
-        mp.setOnCompletionListener { p -> if (p === player) advance(450) }
+        mp.setOnCompletionListener { p -> if (p === player) advance() }
         mp.setOnErrorListener { p, what, extra -> failed(p, "Playback error $what/$extra on ${Uri.parse(url).host}"); true }
         // Apple's https videos go through the loopback relay; the error text above still names the real host.
         mp.setDataSource(context, Uri.parse(AppleRelay.wrap(url)))
         mp.prepareAsync()
     }
 
+    private fun begin(p: MediaPlayer) {
+        val at = resumeAt
+        resumeAt = 0
+        if (at < 3_000 || at > p.duration - 10_000) { p.start(); return }
+        var started = false
+        val go = { if (!started && p === player) { started = true; p.start() } }
+        p.setOnSeekCompleteListener { go() }
+        p.seekTo(at.toLong(), MediaPlayer.SEEK_CLOSEST_SYNC)
+        main.postDelayed({ go() }, 5_000)
+    }
+
     private fun rendering(p: MediaPlayer) {
         failures = 0
+        rendered = true
+        main.removeCallbacks(snapshot)
+        main.postDelayed(snapshot, 2_000)
         Aerials.reportSuccess(playingClip)
         veil.animate().cancel()
-        veil.animate().alpha(0f).setDuration(1100).start()
+        veil.animate().alpha(0f).setDuration(Motion.FADE).start()
         onCaption(playingClip?.label.orEmpty())
         main.removeCallbacks(prefetch)
         if (store.background == "still") {
@@ -520,13 +575,25 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
         try { load(mp, url) } catch (e: Exception) { failed(mp, e.javaClass.simpleName + ": " + e.message) }
     }
 
-    /** Short dip to dusk over the last frame, then hand the surface to the buffered player. */
-    private fun advance(fadeMs: Long) {
-        veil.animate().cancel()
-        veil.animate().alpha(1f).setDuration(fadeMs).withEndAction { swap() }.start()
+    /** Hold the outgoing view's last frame over the video, change players under it, then fade it into the new view. */
+    private fun advance() {
+        if (changing) return
+        changing = true
+        if (!rendered) { swap(); return }   // the last frame is still covering the video
+        capture { fresh ->
+            if (!changing) return@capture    // stopped meanwhile
+            veil.animate().cancel()
+            if (fresh) { veil.setImageBitmap(LastFrame.picture); veil.alpha = 1f; swap() }
+            else { veil.setImageDrawable(null); veil.animate().alpha(1f).setDuration(Motion.SETTLE).withEndAction { swap() }.start() }
+        }
     }
 
     private fun swap() {
+        changing = false
+        rendered = false
+        resumeAt = 0
+        LastFrame.clip = null
+        main.removeCallbacks(snapshot)
         main.removeCallbacks(prefetch)
         player?.let { runCatching { it.reset() }; runCatching { it.release() } }
         player = null
@@ -561,9 +628,11 @@ class AerialView(ctx: Context, private val store: Store, private val onCaption: 
 
     private fun stopPlayer() {
         main.removeCallbacksAndMessages(null)
+        rendered = false; changing = false; resumeAt = 0
+        val had = player != null || next != null
         listOf(player, next).forEach { p -> p?.let { runCatching { it.reset() }; runCatching { it.release() } } }
         player = null; next = null; nextClip = null; nextReady = false
-        AppleRelay.stop()   // nothing keeps downloading; the next play() restarts it through wrap()
+        if (had) AppleRelay.stop()   // shared by home and the screensaver, so only the one that was playing closes it; nothing keeps downloading; the next play() restarts it through wrap()
         veil.animate().cancel()
         veil.alpha = 1f
     }

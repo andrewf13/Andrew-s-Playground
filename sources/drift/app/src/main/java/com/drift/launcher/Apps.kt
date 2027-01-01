@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 
 class AppEntry(
@@ -13,7 +16,29 @@ class AppEntry(
     val icon: Drawable,
     /** Shown dimmed, e.g. a TV input with nothing plugged in. */
     val dim: Boolean = false,
+    /** Solid card colour for apps without a banner, taken from their icon. */
+    val tint: Int = CARD,
 )
+
+const val CARD = 0xFF1B262C.toInt()
+
+/** A deep, solid version of an icon's main colour. */
+fun tintOf(icon: Drawable): Int = runCatching {
+    val n = 24
+    val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+    icon.setBounds(0, 0, n, n); icon.draw(Canvas(b))
+    val px = IntArray(n * n); b.getPixels(px, 0, n, 0, 0, n, n)
+    val hsv = FloatArray(3)
+    var r = 0f; var g = 0f; var bl = 0f; var sum = 0f
+    for (c in px) {
+        Color.colorToHSV(c, hsv)
+        val w = hsv[1] * hsv[2] * Color.alpha(c) / 255f   // greys and transparent edges don't count
+        r += Color.red(c) * w; g += Color.green(c) * w; bl += Color.blue(c) * w; sum += w
+    }
+    if (sum < n * n * 0.03f) return CARD
+    Color.colorToHSV(Color.rgb((r / sum).toInt(), (g / sum).toInt(), (bl / sum).toInt()), hsv)
+    Color.HSVToColor(floatArrayOf(hsv[0], hsv[1].coerceIn(0.35f, 0.75f), 0.42f))
+}.getOrDefault(CARD)
 
 /** Every launchable app on the box, loaded once off the main thread and kept in memory. */
 object AppRepo {
@@ -34,7 +59,9 @@ object AppRepo {
         val list = found.values.map { ri ->
             val ai = ri.activityInfo
             val banner = runCatching { ai.loadBanner(pm) ?: ai.applicationInfo.loadBanner(pm) }.getOrNull()
-            AppEntry(ai.packageName, ri.loadLabel(pm).toString().trim(), banner, ri.loadIcon(pm))
+            ri.loadIcon(pm).let { icon ->
+                AppEntry(ai.packageName, ri.loadLabel(pm).toString().trim(), banner, icon, tint = if (banner == null) tintOf(icon) else CARD)
+            }
         }.sortedBy { it.label.lowercase() }
         // TV sources (HDMI…) first, like the Source menu; empty on boxes without inputs.
         val inputs = runCatching { Inputs.load(ctx) }.getOrDefault(emptyList())
@@ -116,6 +143,16 @@ class Store(ctx: Context) {
     var fadeTo: String
         get() = p.getString("fadeto", "aerial")!!
         set(v) = p.edit().putString("fadeto", v).apply()
+
+    /** What the screensaver shows: "all", "clock" (time and date) or "view" (only the video). */
+    var saverShow: String
+        get() = p.getString("saver_show", "all")!!
+        set(v) = p.edit().putString("saver_show", v).apply()
+
+    /** How many more times the screensaver explains its keys. */
+    var saverHints: Int
+        get() = p.getInt("saver_hints", 3)
+        set(v) = p.edit().putInt("saver_hints", v).apply()
 
     /** Seconds of no input before the UI fades away and only the aerial remains. 0 = never. */
     var ambientSeconds: Int
