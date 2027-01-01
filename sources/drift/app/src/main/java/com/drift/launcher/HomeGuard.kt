@@ -29,7 +29,8 @@ import android.view.KeyEvent
  *     Home action, ALL_APPS in the stock launcher, came up over Drift.)
  *       short press -> start Drift (or reset it, if it's already in front)
  *       held >= 500 ms -> Drift's own long-press action: its All apps screen, once
- *   - Pass: while a screensaver (dream) is in front, DOWN, repeats and UP are all passed, so the
+ *   - In Drift's own screensaver: consumed too, and Drift opens in place ([DriftDream.goHome]).
+ *   - Pass: while another app's screensaver (dream) is in front, DOWN, repeats and UP are all passed, so the
  *     system ends the dream as usual.
  *
  * Fallback (window path): if the stock launcher reaches the front anyway (Home never reached
@@ -59,7 +60,13 @@ class HomeGuard : AccessibilityService() {
             (info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS) != 0 &&
             (info.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS) != 0
         Log.i(TAG, "connected filterKeys=$filterKeys")
+        // Home got past us during Drift's screensaver, so the stock launcher is what it uncovers.
+        afterDream = {
+            if (frontPkg in STOCK_LAUNCHERS) { Log.i(TAG, "start Drift via bounce (after the screensaver)"); startDrift(allApps = false) }
+        }
     }
+
+    override fun onDestroy() { afterDream = null; super.onDestroy() }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode != KeyEvent.KEYCODE_HOME) return false   // never touch any other key
@@ -70,7 +77,8 @@ class HomeGuard : AccessibilityService() {
             // A new press (or one we missed the start of): decide once for the whole press.
             pressDownTime = e.downTime
             longHandled = false
-            val dreaming = isDream(frontPkg) && !DriftState.resumed
+            // Drift's own screensaver isn't passed: Android would only end it, and Home should open Drift.
+            val dreaming = DriftState.dream == null && frontPkg != packageName && isDream(frontPkg) && !DriftState.resumed
             pressConsume = !dreaming
             main.removeCallbacks(longPress)
             if (pressConsume && down) main.postDelayed(longPress, LONG_PRESS_MS)
@@ -114,7 +122,7 @@ class HomeGuard : AccessibilityService() {
         if (e.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) { mediaToken(pkg, e); return }
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         frontPkg = pkg
-        if (pkg !in STOCK_LAUNCHERS) return
+        if (pkg !in STOCK_LAUNCHERS || DriftState.dream != null) return
         // The stock launcher is in front, so Drift is not: always bring Drift back.
         val now = SystemClock.uptimeMillis()
         if (now - lastBounce < 700) return
@@ -126,12 +134,8 @@ class HomeGuard : AccessibilityService() {
 
     /** A HOME intent to Drift itself: brings it to the front, or resets it if already there. */
     private fun startDrift(allApps: Boolean) {
-        runCatching {
-            startActivity(Intent(this, MainActivity::class.java)
-                .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                .putExtra(EXTRA_ALL_APPS, allApps)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-        }.onFailure { Log.i(TAG, "start Drift failed: ${it.javaClass.simpleName}: ${it.message}") }
+        DriftState.dream?.let { it.goHome(allApps); return }
+        runCatching { startActivity(DriftDream.homeIntent(this, allApps)) }.onFailure { Log.i(TAG, "start Drift failed: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     /** True if the package provides a screensaver (DreamService), e.g. Aerial Dream. */
@@ -159,6 +163,8 @@ class HomeGuard : AccessibilityService() {
     companion object {
         private const val TAG = "DriftHome"
         private const val LONG_PRESS_MS = 500L
+        /** Called when Drift's own screensaver ends. */
+        var afterDream: (() -> Unit)? = null
         const val EXTRA_ALL_APPS = "com.drift.launcher.ALL_APPS"
 
         val STOCK_LAUNCHERS = setOf(
@@ -178,6 +184,10 @@ class HomeGuard : AccessibilityService() {
 /** Whether Drift's home screen is the resumed activity (read by [HomeGuard], same process). */
 object DriftState {
     @Volatile var resumed = false
+    /** Drift's own screensaver, while it's showing. */
+    var dream: DriftDream? = null
+    /** Told when it starts (true) and ends (false). */
+    var onDream: ((Boolean) -> Unit)? = null
 }
 
 /** Media session tokens handed over by [HomeGuard]; [NowPlaying] builds controllers from them. */
@@ -188,5 +198,10 @@ object MediaTokens {
 
     fun put(pkg: String, token: MediaSession.Token) = main.post {
         if (tokens[pkg] != token) { tokens[pkg] = token; listener?.invoke() }
+    }
+
+    /** For a token that was asked for: one from a notification that arrived meanwhile is at least as new. */
+    fun putIfMissing(pkg: String, token: MediaSession.Token) = main.post {
+        if (pkg !in tokens) { tokens[pkg] = token; listener?.invoke() }
     }
 }

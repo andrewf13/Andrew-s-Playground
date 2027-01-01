@@ -34,15 +34,15 @@ window.PROJECTS = [
   "title": "Drift: A Quiet TV Home Screen",
   "category": "Apps",
   "kind": "Android TV launcher",
-  "edition": "v2.9 · Shield, Google TV & TVs",
-  "description": "A minimal Android TV launcher: 4K aerial scenes you choose (nature, sea, cities, space) behind a thin clock, one row of favourites and your TV inputs, now playing for music and a near-black night mode. Download the APK, set it up with the remote, and it keeps itself up to date.",
+  "edition": "v3.0 · Shield, Google TV & TVs",
+  "description": "A quiet Android TV home screen, and now the screensaver too: aerial views you choose behind a thin clock, one shelf of favourites, now playing for music and a near-black night mode. Set it up with the remote in about five minutes.",
   "controls": "Android TV · APK",
   "file": "artifacts/drift-tv-launcher.html",
   "line1": "DRIFT",
   "line2": "TV LAUNCHER",
   "year": "2026",
   "number": "11",
-  "bytes": 14962
+  "bytes": 10974
 },
 {
   "id": "wollstonecraft-in-bloom",

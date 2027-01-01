@@ -28,7 +28,7 @@ object Inputs {
             .map { port ->
                 val portName = name(ctx, port)
                 val device = children[port.id]?.firstOrNull()?.let { name(ctx, it) }
-                val label = if (device != null && !device.equals(portName, true)) "$device · $portName" else portName
+                val label = if (device != null && !device.equals(portName, true)) "$device, $portName" else portName
                 val state = runCatching { tim.getInputState(port.id) }.getOrDefault(TvInputManager.INPUT_STATE_CONNECTED)
                 val icon = runCatching { port.loadIcon(ctx) }.getOrNull() ?: fallbackIcon
                 AppEntry(PREFIX + port.id, label, null, icon,

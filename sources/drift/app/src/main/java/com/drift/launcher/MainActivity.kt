@@ -7,18 +7,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.format.DateFormat
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -26,16 +20,15 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.Executors
 
+/**
+ * The home screen: the [Stage] (view, clock, song) with a shelf of apps over it, and a side panel
+ * for settings. Built to docs/mockups/3.0-one-view and docs/DESIGN.md.
+ */
 class MainActivity : Activity() {
 
     companion object { const val TV_SETTINGS = "com.android.tv.settings" }
@@ -45,37 +38,19 @@ class MainActivity : Activity() {
     private lateinit var store: Store
 
     private lateinit var root: FrameLayout
-    private lateinit var aerial: AerialView
-    private lateinit var scrimBottom: View
-    private lateinit var bottom: LinearLayout
-    private lateinit var clock: TextView
-    private lateinit var date: TextView
-    private lateinit var net: TextView
-    private lateinit var caption: TextView
-    private lateinit var focusLabel: TextView
+    private lateinit var stage: Stage
+    private lateinit var shelf: FrameLayout
     private lateinit var favRow: LinearLayout
     private lateinit var appRow: LinearLayout
     private lateinit var favScroll: HorizontalScrollView
     private lateinit var appScroll: HorizontalScrollView
-    private lateinit var header: LinearLayout
-    private lateinit var right: LinearLayout
-    private lateinit var nowBox: LinearLayout
-    private lateinit var nowArt: ImageView
-    private lateinit var nowTitle: TextView
-    private lateinit var nowArtist: TextView
-    private lateinit var dimLayer: View
-    private lateinit var ui: FrameLayout
-    private var allAppsOverlay: View? = null
+    private lateinit var notice: TextView
+    private lateinit var side: FrameLayout
+    private var allApps: Sheet? = null
     private var allAppsShowHidden = false
-    private var dimmed = false
-    private lateinit var nowPlaying: NowPlaying
-    private var minutes = 0
 
-    private val sheets = ArrayList<Pair<View, View?>>()   // overlay, view to refocus on close
-    /** Run when a sheet closes (by Back or otherwise), e.g. so Settings can refresh its topic values. */
-    private val onSheetClosed = HashMap<View, () -> Unit>()
+    private val sheets = ArrayList<Sheet>()
     private var moving: String? = null
-    private var ambient = false
     private var swallowUp = false
     private var resumed = false
 
@@ -84,12 +59,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        if (store.background != "plain") LastFrame.load(this) {}   // first, so it's ready by the time there's something to draw on
         CrashLog.install(applicationContext)
-        nowPlaying = NowPlaying(this) { showTrack(it) }
         buildUi()
-        applyFont()
         if (AppRepo.apps.isNotEmpty()) render()
         reloadApps()
+        DriftState.onDream = { on -> if (on) stage.pause() else if (resumed) stage.resume() }
         runCatching { getSystemService(android.media.tv.TvInputManager::class.java)?.registerCallback(inputWatch, main) }
         if (intent?.getBooleanExtra(HomeGuard.EXTRA_ALL_APPS, false) == true) main.postDelayed({ if (sheets.isEmpty()) openAllApps() }, 300)
         // First run, and Drift isn't the home screen yet: offer the wizard once the UI has settled.
@@ -100,12 +75,6 @@ class MainActivity : Activity() {
             addDataScheme("package")
         })
     }
-
-    // The aerial runs only while Drift is the resumed, focused activity. Google TV's Settings is a
-    // side panel over Drift (Drift is paused, not stopped); keeping 1-2 video decoders running
-    // behind it starved the 2 GB Chromecast and got Settings killed.
-    override fun onStart() { super.onStart() }
-    override fun onStop() { super.onStop(); aerial.stop() }
 
     /**
      * System screens (Settings, App info, Accessibility...) open in their own task. Inside Drift's
@@ -142,31 +111,35 @@ class MainActivity : Activity() {
         }
     }
 
+    // The view runs only while Drift is the resumed activity. Google TV's Settings is a side panel
+    // over Drift (Drift is paused, not stopped); keeping 1-2 video decoders running behind it
+    // starved the 2 GB Chromecast and got Settings killed.
     override fun onResume() {
         super.onResume()
         resumed = true
         DriftState.resumed = true
-        aerial.start()
-        registerReceiver(tick, IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
-        })
-        updateClock()
+        val fromSaver = intent?.getBooleanExtra(DriftDream.EXTRA_FROM_SAVER, false) == true
+        if (fromSaver) {
+            intent.removeExtra(DriftDream.EXTRA_FROM_SAVER)
+            shelf.alpha = 0f; shelf.translationY = dp(26).toFloat()   // rises once the screensaver has lifted
+        }
+        stage.resume()
+        if (awaitingGrant && NowPlaying.canShow(this)) { awaitingGrant = false; closeAll(); say("Now playing is on") }
         wake()
-        probeNet()
-        startNowPlaying()
+        if (fromSaver) stage.pixelShift()
+        // Opened under Drift's own screensaver: lift it now that this screen is ready.
+        DriftState.dream?.homeReady()
         checkForUpdate(force = false)
         checkHomeSetup()
+        (sheets.lastOrNull())?.takeIf { it.side }?.rebuild()   // back from an Android screen: show what changed
     }
 
     override fun onPause() {
         super.onPause()
         resumed = false
         DriftState.resumed = false
-        aerial.stop()
-        runCatching { unregisterReceiver(tick) }
+        stage.pause()
         main.removeCallbacks(idle)
-        main.removeCallbacks(netLoop)
-        nowPlaying.stop()
         main.removeCallbacks(releaseScreen); releaseScreen.run()
     }
 
@@ -179,6 +152,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        DriftState.onDream = null
         runCatching { getSystemService(android.media.tv.TvInputManager::class.java)?.unregisterCallback(inputWatch) }
         runCatching { unregisterReceiver(packages) }
         super.onDestroy()
@@ -187,23 +161,29 @@ class MainActivity : Activity() {
     /** Home pressed while already home: tidy up and go back to the first favourite. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         while (sheets.isNotEmpty()) closeSheet(refocus = false)
         endMove()
         wake()
-        favScroll.scrollTo(0, 0); appScroll.scrollTo(0, 0)
-        (favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
+        resetShelf(smooth = false)
         // Long-press Home (via the Home button helper) opens All apps.
         if (intent.getBooleanExtra(HomeGuard.EXTRA_ALL_APPS, false)) openAllApps()
+        intent.removeExtra(HomeGuard.EXTRA_ALL_APPS)
     }
 
     @Deprecated("Back on home does nothing but close what is open.")
     override fun onBackPressed() {
         when {
             moving != null -> endMove()
-            backInSettings() -> {}
             sheets.isNotEmpty() -> closeSheet()
-            else -> { favScroll.smoothScrollTo(0, 0); favRow.getChildAt(0)?.requestFocus() }
+            else -> resetShelf(smooth = true)
         }
+    }
+
+    private fun resetShelf(smooth: Boolean) {
+        lastApp = 0
+        if (smooth) favScroll.smoothScrollTo(0, 0) else { favScroll.scrollTo(0, 0); appScroll.scrollTo(0, 0) }
+        (favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
     }
 
     // ---------------------------------------------------------------- input
@@ -211,34 +191,41 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         armIdle()
         // Volume, mute and play/pause go straight to the system (and Qobuz), even while faded.
-        // (Own list: KeyEvent.isMediaSessionKey() is Android 12+ and crashed the Shield on Android 11.)
-        if (e.keyCode in passThroughKeys) return super.dispatchKeyEvent(e)
-        if (ambient) {
-            if (e.action == KeyEvent.ACTION_DOWN) { swallowUp = true; wake() }
+        if (e.keyCode in DriftDream.PASS_THROUGH) return super.dispatchKeyEvent(e)
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val left = e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+        val sideways = left || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (stage.faded) {
+            if (down) {
+                // Started as the screensaver: same keys as the real one.
+                if (stage.mode == Stage.Mode.SAVER && sideways) { if (e.repeatCount == 0) stage.skip() }
+                else { swallowUp = true; wake() }
+            }
             return true
         }
         if (swallowUp) { if (e.action == KeyEvent.ACTION_UP) swallowUp = false; return true }
 
         moving?.let { pkg ->
-            if (e.action == KeyEvent.ACTION_DOWN) when (e.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> shift(pkg, -1)
-                KeyEvent.KEYCODE_DPAD_RIGHT -> shift(pkg, +1)
-            }
+            if (down && sideways) shift(pkg, if (left) -1 else 1)
             if (e.action == KeyEvent.ACTION_UP && e.keyCode in setOf(
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE)) endMove()
             return true
         }
 
-        // Rows don't wrap: at the first/last tile, Left/Right stays put instead of jumping to the other row.
-        if (e.action == KeyEvent.ACTION_DOWN && sheets.isEmpty() &&
-            (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            val f = currentFocus
+        if (down && sheets.isEmpty()) {
+            val f = currentFocus as? Tile
             val row = f?.parent
             if (f != null && (row === favRow || row === appRow)) {
-                val r = row as LinearLayout
-                val i = r.indexOfChild(f)
-                if ((e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && i == 0) ||
-                    (e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && i == r.childCount - 1)) return true
+                row as LinearLayout
+                when (e.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { if (row === favRow) appRow.focusAt(lastApp); return true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { if (row === appRow) favRow.focusAt(lastFav); return true }
+                }
+                // Rows don't wrap: the first and last tiles give a nudge instead of jumping to the other row.
+                if (sideways && row.indexOfChild(f) == (if (left) 0 else row.childCount - 1)) {
+                    if (e.repeatCount == 0) f.nudge(toRight = !left)
+                    return true
+                }
             }
         }
 
@@ -250,17 +237,9 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(e)
     }
 
-    private val passThroughKeys = setOf(
-        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
-        KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-        KeyEvent.KEYCODE_MUTE, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_STOP,
-        KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND,
-        KeyEvent.KEYCODE_MEDIA_RECORD, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
-    )
+    // ---------------------------------------------------------------- fading
 
-    // ---------------------------------------------------------------- ambient
-
-    private val idle = Runnable { if (sheets.isEmpty() && moving == null) goAmbient() }
+    private val idle = Runnable { if (sheets.isEmpty() && moving == null && !stage.faded) fade(saver = false) }
 
     private fun armIdle() {
         main.removeCallbacks(idle)
@@ -271,9 +250,8 @@ class MainActivity : Activity() {
 
     /**
      * Drift's home screen *is* the screensaver: while it's in front, keep the display awake so the
-     * system screensaver (Aerial Dream) doesn't cover it. After [Store.stayOnHours] with no input the
-     * hold is released and the TV's own screensaver and sleep timers take over as usual. In every
-     * other app nothing changes.
+     * system one doesn't cover it. After [Store.stayOnHours] with no input the hold is released and
+     * the TV's own screensaver and sleep timers take over as usual. Other apps aren't affected.
      */
     private val releaseScreen = Runnable { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
@@ -285,216 +263,135 @@ class MainActivity : Activity() {
         main.postDelayed(releaseScreen, h * 3_600_000L)
     }
 
-    /** Dim instead of the aerial: always, or only while something is playing (see Settings → Fade to). */
-    private fun wantsDim() = when (store.fadeTo) {
-        "dim" -> true
-        "dim_music" -> nowPlaying.active != null && nowBox.visibility == View.VISIBLE
-        else -> false
-    }
-
-    private fun goAmbient(force: Boolean = false) {
-        val dim = wantsDim()
-        if (store.background == "plain" && !force && !dim) return   // nothing to look at without the aerial
-        ambient = true
-        listOf(bottom, net, scrimBottom).forEach { it.animate().alpha(0f).setDuration(1200).start() }
-        if (dim) {
-            // Night listening: near-black screen, the aerial stopped, only a faint now playing.
-            dimmed = true
-            dimLayer.animate().alpha(1f).setDuration(2500).withEndAction { if (dimmed) aerial.stop() }.start()
-            listOf(caption, date).forEach { it.animate().alpha(0f).setDuration(1500).start() }
-            clock.animate().alpha(0.16f).setDuration(2500).start()
-            nowBox.animate().alpha(nowAlpha()).setDuration(2500).start()
-        } else {
-            // On OLED, static text is dimmer in ambient: lower luminance ages pixels more slowly.
-            clock.animate().alpha(if (store.burnIn) 0.72f else 0.9f).setDuration(1200).start()
-        }
-        pixelShift()
-    }
-
-    /** Now playing brightness: full while playing, dimmer when paused, faint in night mode. */
-    private var lastPlaying = true
-    private fun nowAlpha(): Float = (if (lastPlaying) 1f else 0.55f) * (if (dimmed) 0.32f else 1f)
-
-    /**
-     * OLED burn-in protection: every minute the clock block and the info column drift to a new
-     * random offset (a few dp while you're using the screen, much further once it has faded to
-     * ambient). The move takes four seconds, so it's never noticeable.
-     */
-    private fun pixelShift() {
-        if (!store.burnIn) {
-            listOf(header, right).forEach { it.animate().translationX(0f).translationY(0f).setDuration(600).start() }
-            return
-        }
-        fun r(range: Int) = (Math.random().toFloat() * 2f - 1f) * dp(range)
-        // The clock block has room to wander; the small corner text stays in its corner.
-        val big = if (ambient) 34 else 8
-        val small = if (ambient) 12 else 4
-        // Night mode: faint text that's on screen for an hour wanders further.
-        val bigNow = if (dimmed) 60 else big
-        header.animate().translationX(r(bigNow)).translationY(r(bigNow).coerceAtLeast(-dp(24).toFloat())).setDuration(4000).start()
-        right.animate().translationX(r(small)).translationY(r(small)).setDuration(4000).start()
+    /** [saver]: started by hand, so it looks and behaves like the TV's screensaver. Apps can't start the real one. */
+    private fun fade(saver: Boolean) {
+        if (stage.fade(saver)) showShelf(false, Motion.FADE)
     }
 
     private fun wake() {
-        val was = ambient
-        ambient = false
-        if (dimmed) {
-            dimmed = false
-            if (resumed) aerial.start()
-            dimLayer.animate().alpha(0f).setDuration(400).start()
-            date.animate().alpha(0.82f).setDuration(300).start()
-            caption.animate().alpha(0.7f).setDuration(300).start()
-            nowBox.animate().alpha(nowAlpha()).setDuration(300).start()
-        }
-        if (was) pixelShift()   // ease back from the wide ambient drift
-        listOf(bottom, net, scrimBottom, clock).forEach { it.animate().alpha(1f).setDuration(if (was) 260 else 0).start() }
+        val panel = sheets.any { it.hidesHome }
+        stage.wake(panel)
+        showShelf(!panel, Motion.SETTLE)
         armIdle()
+    }
+
+    private fun showShelf(on: Boolean, ms: Long) {
+        shelf.animate().alpha(if (on) 1f else 0f).translationY(if (on) 0f else dp(26).toFloat())
+            .setDuration(ms).setInterpolator(Motion.out).start()
     }
 
     // ---------------------------------------------------------------- layout
 
-    private fun text(sizeSp: Float, family: String, alpha: Float = 1f) = TextView(this).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-        typeface = Typeface.create(family, Typeface.NORMAL)
-        setTextColor(Color.WHITE)
-        this.alpha = alpha
-        setShadowLayer(dp(10).toFloat(), 0f, dp(1).toFloat(), 0x80000000.toInt())
-        includeFontPadding = false
-    }
-
     private fun buildUi() {
-        val M = FrameLayout.LayoutParams.MATCH_PARENT
-        val W = FrameLayout.LayoutParams.WRAP_CONTENT
+        val m = FrameLayout.LayoutParams.MATCH_PARENT
+        val w = FrameLayout.LayoutParams.WRAP_CONTENT
         root = FrameLayout(this).apply { clipChildren = false }
+        stage = Stage(this, store, onHome = true)
+        root.addView(stage, FrameLayout.LayoutParams(m, m))
 
-        aerial = AerialView(this, store) { label -> showCaption(label) }
-        root.addView(aerial, FrameLayout.LayoutParams(M, M))
+        // The shelf: favourites, with the other apps below the edge of the screen until Down brings them up.
+        shelf = FrameLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(dp(56), 0, dp(56), 0) }
+        favRow = row(); favScroll = scroller(favRow)
+        appRow = row(); appScroll = scroller(appRow)
+        // Each row's own padding leaves room for the ring above and the name below.
+        shelf.addView(favScroll, FrameLayout.LayoutParams(m, w, Gravity.BOTTOM).apply { bottomMargin = dp(ROW_BOTTOM + LIFT - NAME_ROOM) })
+        shelf.addView(appScroll, FrameLayout.LayoutParams(m, w, Gravity.BOTTOM).apply { bottomMargin = dp(ROW_BOTTOM - NAME_ROOM) })
+        favScroll.translationY = dp(LIFT).toFloat()
+        appScroll.translationY = dp(60).toFloat(); appScroll.alpha = 0f
+        notice = label(15f).apply { alpha = 0f }
+        shelf.addView(notice, FrameLayout.LayoutParams(w, w, Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(28) })
+        root.addView(shelf, FrameLayout.LayoutParams(m, m))
 
-        root.addView(View(this).apply { setBackgroundResource(R.drawable.scrim_top) },
-            FrameLayout.LayoutParams(M, dp(220), Gravity.TOP))
-        scrimBottom = View(this).apply { setBackgroundResource(R.drawable.scrim) }
-        root.addView(scrimBottom, FrameLayout.LayoutParams(M, dp(330), Gravity.BOTTOM))
-        // Night listening: fades in over the aerial so only a faint "now playing" remains.
-        dimLayer = View(this).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
-        root.addView(dimLayer, FrameLayout.LayoutParams(M, M))
-
-        ui = FrameLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(dp(56), dp(40), dp(56), dp(30)) }
-        root.addView(ui, FrameLayout.LayoutParams(M, M))
-
-        // Top left: the time, very large and very thin. Nothing else competes with it.
-        header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        clock = text(76f, "sans-serif-thin").apply { letterSpacing = -0.02f }
-        date = text(12.5f, "sans-serif-medium", 0.82f).apply { letterSpacing = 0.22f; setPadding(dp(4), dp(6), 0, 0) }
-        header.addView(clock); header.addView(date)
-
-        // Now playing (Qobuz or any player): album art, track, artist. Shown only while music plays.
-        nowBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE; alpha = 0f
-            setPadding(dp(4), dp(26), 0, 0)
-        }
-        nowArt = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(6).toFloat())
-            }
-            elevation = dp(6).toFloat()
-        }
-        nowBox.addView(nowArt, LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) })
-        val nowText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        nowTitle = marquee(text(17f, "sans-serif-medium"))
-        nowArtist = marquee(text(13.5f, "sans-serif", 0.75f)).apply { setPadding(0, dp(4), 0, 0) }
-        // Both lines get the same fixed width (so one can't clip the other); long text scrolls.
-        nowText.addView(nowTitle, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT))
-        nowText.addView(nowArtist, LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT))
-        nowBox.addView(nowText)
-        header.addView(nowBox)
-
-        ui.addView(header, FrameLayout.LayoutParams(W, W, Gravity.TOP or Gravity.START))
-
-        // Top right: connection + where the aerial was filmed.
-        // Fixed width, every line right-aligned: "11 ms" -> "321 ms" or a longer place name can't move it.
-        right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        net = text(12f, "sans-serif-medium", 0.85f).apply { compoundDrawablePadding = dp(7); letterSpacing = 0.06f; gravity = Gravity.END }
-        caption = text(12f, "sans-serif", 0.7f).apply { letterSpacing = 0.12f; setPadding(0, dp(8), 0, 0); gravity = Gravity.END; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
-        // Snug width (the status dot sits right beside the text), pinned to the right edge.
-        right.addView(net, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END })
-        right.addView(caption, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        ui.addView(right, FrameLayout.LayoutParams(dp(320), W, Gravity.TOP or Gravity.END).apply { topMargin = dp(10) })
-
-        // Bottom: favourites (large), the focused app's name, then everything else (small).
-        bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
-        favRow = row(); favScroll = scroller(favRow, dp(16))
-        appRow = row(); appScroll = scroller(appRow, dp(12))
-        focusLabel = text(15f, "sans-serif-medium").apply { letterSpacing = 0.02f; setPadding(dp(2), dp(4), 0, dp(6)) }
-        bottom.addView(favScroll)
-        bottom.addView(focusLabel)
-        bottom.addView(appScroll)
-        ui.addView(bottom, FrameLayout.LayoutParams(M, W, Gravity.BOTTOM))
-
+        side = FrameLayout(this).apply { setBackgroundColor(0xF2101A20.toInt()); visibility = View.GONE; isClickable = true; isFocusable = false }
+        root.addView(side, FrameLayout.LayoutParams(dp(SIDE), m, Gravity.END))
         setContentView(root)
     }
 
-    /** One line that scrolls slowly when it doesn't fit, with soft faded edges; still when it does. */
-    private fun marquee(v: TextView) = v.apply {
-        isSingleLine = true
-        ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-        marqueeRepeatLimit = -1
-        isHorizontalFadingEdgeEnabled = true
-        setFadingEdgeLength(dp(24))
-        isSelected = true          // marquee runs without the view needing focus
-    }
+    private val ROW_BOTTOM = 62
+    private val LIFT = 108
+    private val NAME_ROOM = 40
+    private val SIDE = 384
 
     private fun row() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        clipChildren = false; clipToPadding = false
     }
 
-    private fun scroller(child: LinearLayout, pad: Int) = HorizontalScrollView(this).apply {
+    private fun scroller(child: LinearLayout) = HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false
         isHorizontalFadingEdgeEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
         clipChildren = false; clipToPadding = false
         isSmoothScrollingEnabled = true
-        setPadding(0, pad, 0, pad)
+        setPadding(0, dp(18), 0, dp(NAME_ROOM))
         addView(child)
+    }
+
+    /** A short message at the bottom right, gone again after a few seconds. */
+    private fun say(text: String) {
+        notice.text = text
+        notice.animate().cancel()
+        notice.animate().alpha(0.9f).setStartDelay(0).setDuration(Motion.SETTLE).withEndAction {
+            notice.animate().alpha(0f).setStartDelay(8000).setDuration(Motion.FADE).start()
+        }.start()
     }
 
     // ---------------------------------------------------------------- rows
 
     private val favW get() = dp(194)
     private val favH get() = dp(109)
-    private val appW get() = dp(128)
-    private val appH get() = dp(72)
+    private val appW get() = dp(112)
+    private val appH get() = dp(63)
+    private var lastFav = 0
+    private var lastApp = 0
+    private var onApps = false
+
+    private fun LinearLayout.focusAt(i: Int) { getChildAt(i.coerceIn(0, maxOf(0, childCount - 1)))?.requestFocus() }
+
+    /** Bring up the row that has the focus: the other apps rise under the favourites, which step up and darken. */
+    private fun useRow(apps: Boolean) {
+        if (onApps == apps) return
+        onApps = apps
+        favScroll.animate().translationY(if (apps) 0f else dp(LIFT).toFloat()).setDuration(Motion.SETTLE).setInterpolator(Motion.out).start()
+        appScroll.animate().translationY(if (apps) 0f else dp(60).toFloat()).alpha(if (apps) 1f else 0f)
+            .setDuration(Motion.SETTLE).setInterpolator(Motion.out).start()
+        for (i in 0 until favRow.childCount) (favRow.getChildAt(i) as Tile).receded = apps
+    }
+
+    private fun Tile.track() = apply {
+        onFocusChangeListener = View.OnFocusChangeListener { v, f ->
+            val p = v.parent as? LinearLayout
+            if (f && p != null) {
+                if (p === appRow) lastApp = p.indexOfChild(v) else lastFav = p.indexOfChild(v)
+                useRow(p === appRow)
+            }
+        }
+    }
 
     private fun render() {
-        val focusedKey = (currentFocus as? Tile)?.key
-        val focusedInFavs = currentFocus?.parent == favRow
+        val focused = currentFocus as? Tile
+        val focusedInFavs = focused?.parent === favRow
         val apps = AppRepo.apps
         val favs = store.favourites(apps)
         val hidden = store.hidden
 
         favRow.removeAllViews()
-        favs.mapNotNull { AppRepo.find(it) }.forEachIndexed { i, a ->
-            favRow.addView(appTile(a, favW, favH, 1.10f), gap(i, dp(22), favW, favH))
-        }
+        favs.mapNotNull { AppRepo.find(it) }.forEachIndexed { i, a -> favRow.addView(appTile(a, favW, favH), gap(i, dp(22), favW, favH)) }
 
         appRow.removeAllViews()
         var i = 0
-        apps.filter { it.pkg !in favs && it.pkg !in hidden }.forEach { a ->
-            appRow.addView(appTile(a, appW, appH, 1.12f), gap(i++, dp(14), appW, appH))
-        }
-        appRow.addView(glyphTile("All apps", R.drawable.ic_grid) { openAllApps() }, gap(i++, dp(14), appW, appH))
-        appRow.addView(glyphTile("Screensaver", R.drawable.ic_moon) { startScreensaver() }, gap(i++, dp(14), appW, appH))
-        appRow.addView(glyphTile("Settings", R.drawable.ic_sliders) { openSettings() }, gap(i, dp(14), appW, appH))
+        apps.filter { it.pkg !in favs && it.pkg !in hidden }.forEach { a -> appRow.addView(appTile(a, appW, appH), gap(i++, dp(16), appW, appH)) }
+        val b = dp(52)
+        appRow.addView(button("All apps", R.drawable.ic_grid) { openAllApps() }, gap(i++, dp(16), b, b))
+        appRow.addView(button("Screensaver", R.drawable.ic_moon) { fade(saver = true) }, gap(i++, dp(16), b, b))
+        appRow.addView(button("Settings", R.drawable.ic_sliders) { openSettings() }, gap(i, dp(16), b, b))
+        for (k in 0 until favRow.childCount) (favRow.getChildAt(k) as Tile).receded = onApps
 
-        if (favRow.childCount == 0) {
-            // First run with nothing matched yet: the apps row carries the focus.
-            focusLabel.text = "Hold OK on any app to add it to favourites"
-        }
+        // First run with nothing matched yet: the apps row carries the focus.
+        if (favRow.childCount == 0 && AppRepo.apps.isNotEmpty()) say("Hold OK on any app to add it to favourites")
 
         if (sheets.isNotEmpty()) return
-        val target = focusedKey?.let { k -> (if (focusedInFavs) favRow else appRow).findTile(k) ?: favRow.findTile(k) ?: appRow.findTile(k) }
+        val target = focused?.key?.let { k -> (if (focusedInFavs) favRow else appRow).findTile(k) ?: favRow.findTile(k) ?: appRow.findTile(k) }
         (target ?: favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
     }
 
@@ -504,18 +401,16 @@ class MainActivity : Activity() {
     private fun gap(index: Int, px: Int, w: Int, h: Int) =
         LinearLayout.LayoutParams(w, h).apply { if (index > 0) leftMargin = px }
 
-    private fun appTile(a: AppEntry, w: Int, h: Int, scale: Float) =
-        Tile(this, a.pkg, a.label, a.banner, a.icon, w, h, scale, restAlpha = if (a.dim) 0.4f else 0.78f).apply {
+    private fun appTile(a: AppEntry, w: Int, h: Int) =
+        Tile(this, a.pkg, a.label, a.banner, a.icon, w, h, tint = a.tint, rest = if (a.dim) 0.6f else 0.28f).apply {
             setOnClickListener { launch(a.pkg, this) }
             setOnLongClickListener { appOptions(a.pkg); true }
-            onFocusChangeListener = View.OnFocusChangeListener { _, f -> if (f && moving == null) focusLabel.text = a.label }
-        }
+        }.track()
 
-    private fun glyphTile(label: String, icon: Int, action: () -> Unit) =
-        Tile(this, "glyph:$label", label, null, getDrawable(icon), appW, appH, 1.12f, glyph = true).apply {
+    private fun button(name: String, icon: Int, action: () -> Unit) =
+        Tile(this, "glyph:$name", name, null, getDrawable(icon), dp(52), dp(52), round = true).apply {
             setOnClickListener { action() }
-            onFocusChangeListener = View.OnFocusChangeListener { _, f -> if (f) focusLabel.text = label }
-        }
+        }.track()
 
     // ---------------------------------------------------------------- apps
 
@@ -540,25 +435,6 @@ class MainActivity : Activity() {
         runCatching { startActivity(intent, opts) }.onFailure { runCatching { startActivity(intent) } }
     }
 
-    /**
-     * Android TV gives apps no public way to start the system screensaver, so:
-     *  1. Aerial Dream has an exported full-screen player (TestActivity) - the same screensaver, as an app.
-     *  2. The AOSP "start dreaming" shortcut, where the TV build still has it (not on Google TV).
-     *  3. Otherwise Drift's own aerial fills the screen. It never dumps you in Settings.
-     */
-    private fun startScreensaver() {
-        val tries = listOf(
-            ComponentName(Aerials.AERIAL_DREAM, "${Aerials.AERIAL_DREAM}.TestActivity"),
-            ComponentName("com.android.systemui", "com.android.systemui.Somnambulator"),
-        )
-        for (c in tries) {
-            val i = Intent(Intent.ACTION_MAIN).setComponent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (i.resolveActivityInfo(packageManager, 0)?.exported != true) continue
-            if (runCatching { startActivity(i) }.isSuccess) return
-        }
-        goAmbient(force = true)
-    }
-
     // ---------------------------------------------------------------- favourites editing
 
     private fun favs() = store.favourites(AppRepo.apps).toMutableList()
@@ -568,17 +444,18 @@ class MainActivity : Activity() {
         moving = pkg
         t.requestFocus()
         t.lifted = true
-        focusLabel.text = "◀  ▶   move      OK   done"
+        t.name = "Left or Right, then OK"
     }
 
     private fun shift(pkg: String, by: Int) {
         val list = favs()
         val from = list.indexOf(pkg)
         val to = from + by
-        if (from < 0 || to !in list.indices) return
+        if (from < 0) return
+        val v = favRow.getChildAt(from) ?: return
+        if (to !in list.indices) return
         list.removeAt(from); list.add(to, pkg)
         store.setFavourites(list)
-        val v = favRow.getChildAt(from)
         favRow.removeViewAt(from)
         favRow.addView(v, to)
         for (k in 0 until favRow.childCount) {
@@ -592,297 +469,284 @@ class MainActivity : Activity() {
     private fun endMove() {
         val pkg = moving ?: return
         moving = null
-        favRow.findTile(pkg)?.let { it.lifted = false; it.requestFocus(); focusLabel.text = it.label }
+        favRow.findTile(pkg)?.let { it.lifted = false; it.requestFocus(); it.name = AppRepo.find(pkg)?.label.orEmpty() }
     }
 
     // ---------------------------------------------------------------- sheets
 
-    private fun openSheet(content: View, gravity: Int = Gravity.CENTER, widthDp: Int = 440): View {
-        val overlay = FrameLayout(this).apply {
-            setBackgroundColor(0xB3000000.toInt())
-            isClickable = true
-            alpha = 0f
+    /**
+     * Something open over home: a page of the side panel ([side]) or the full-screen All apps. Pages
+     * replace each other in the one panel, and Back goes to the one before. Coming back to a page
+     * rebuilds it, so its values are never stale.
+     */
+    private inner class Sheet(val view: ViewGroup, val back: View?, val side: Boolean, val hidesHome: Boolean) {
+        var body: LinearLayout? = null
+        var fill: ((LinearLayout) -> Unit)? = null
+        var onClose: (() -> Unit)? = null
+        private var focusAt = 0
+
+        fun rowsIn(v: View = body ?: view): List<View> = when {
+            v.isFocusable && v.isClickable -> listOf(v)
+            v is ViewGroup -> (0 until v.childCount).flatMap { rowsIn(v.getChildAt(it)) }
+            else -> emptyList()
         }
-        val lp = if (widthDp > 0) FrameLayout.LayoutParams(dp(widthDp), FrameLayout.LayoutParams.WRAP_CONTENT, gravity)
-            .apply { topMargin = dp(32); bottomMargin = dp(32) }   // a long sheet scrolls rather than touching the edges
-        else FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        overlay.addView(content, lp)
-        sheets.add(overlay to currentFocus)
-        // Trap focus in the new sheet: nothing underneath (the home rows, or an earlier sheet) can
-        // take focus, so pressing past the edge of a sheet stays in it instead of selecting tiles
-        // behind it.
-        ui.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        sheets.dropLast(1).forEach { (o, _) -> (o as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS }
-        root.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        overlay.animate().alpha(1f).setDuration(140).start()
-        main.removeCallbacks(idle)
-        overlay.post { firstFocusable(content)?.requestFocus() }
-        return overlay
+        fun remember() { focusAt = rowsIn().indexOfFirst { it.hasFocus() }.coerceAtLeast(0) }
+        fun focus() { rowsIn().let { r -> r.getOrNull(focusAt.coerceAtMost(r.size - 1)) }?.let { v -> if (!v.requestFocus()) v.post { v.requestFocus() } } }
+        fun rebuild() {
+            val b = body ?: return
+            val had = view.hasFocus()
+            if (had) remember()
+            b.removeAllViews()
+            fill?.invoke(b)
+            b.post { if (sheets.lastOrNull() === this) focus() }
+        }
     }
 
-    private fun firstFocusable(v: View): View? {
-        if (v.isFocusable && v.isClickable) return v
-        if (v is ViewGroup) for (i in 0 until v.childCount) firstFocusable(v.getChildAt(i))?.let { return it }
-        return null
+    /** Nothing underneath can take the focus while something is open over it. */
+    private fun block(v: ViewGroup, on: Boolean) {
+        v.descendantFocusability = if (on) ViewGroup.FOCUS_BLOCK_DESCENDANTS else ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
+
+    private fun push(s: Sheet) {
+        block(shelf, true)
+        sheets.lastOrNull()?.let { it.remember(); block(it.view, true) }
+        sheets.add(s)
+        main.removeCallbacks(idle)
+    }
+
+    /** Opens a page in the side panel. [hidesHome] false keeps the shelf, for options about one of its apps. */
+    private fun openPage(title: String, hidesHome: Boolean = true, onClose: (() -> Unit)? = null, fill: (LinearLayout) -> Unit) {
+        val m = FrameLayout.LayoutParams.MATCH_PARENT
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(40), dp(22), 0) }
+        page.addView(label(24f, shadow = false).apply { text = title; setPadding(dp(16), 0, dp(16), dp(16)) })
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(30)) }
+        page.addView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24))
+            isFocusable = false
+            addView(body)
+        }, LinearLayout.LayoutParams(m, m))
+
+        val opened = sheets.any { it.side }
+        val s = Sheet(page, currentFocus, side = true, hidesHome = hidesHome)
+        s.body = body; s.fill = fill; s.onClose = onClose
+        push(s)
+        side.animate().cancel()
+        if (!opened) {
+            if (side.visibility != View.VISIBLE) side.translationX = dp(SIDE).toFloat()
+            side.removeAllViews()   // a page still sliding out
+            side.visibility = View.VISIBLE
+        } else {
+            for (i in 0 until side.childCount) side.getChildAt(i).visibility = View.INVISIBLE
+            page.alpha = 0f; page.translationX = dp(24).toFloat()
+            page.animate().alpha(1f).translationX(0f).setDuration(Motion.SETTLE).setInterpolator(Motion.out).start()
+        }
+        side.animate().translationX(0f).setDuration(Motion.SETTLE).setInterpolator(Motion.out).start()
+        side.addView(page, FrameLayout.LayoutParams(m, m))
+        fill(body)
+        body.post { if (sheets.lastOrNull() === s) s.focus() }
+        if (hidesHome) { stage.wake(panel = true); showShelf(false, Motion.SETTLE) }
     }
 
     private fun closeSheet(refocus: Boolean = true) {
-        val (overlay, back) = sheets.removeLastOrNull() ?: return
-        root.removeView(overlay)
-        if (overlay === allAppsOverlay) allAppsOverlay = null
-        onSheetClosed.remove(overlay)?.invoke()
-        // Hand focus back to whatever is now on top.
-        val top = sheets.lastOrNull()?.first as ViewGroup?
-        if (top != null) top.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        else ui.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        if (refocus) (back?.takeIf { it.isAttachedToWindow } ?: favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
+        val s = sheets.removeLastOrNull() ?: return
+        val top = sheets.lastOrNull()
+        block(s.view, true)
+        s.onClose?.invoke()
+        if (top != null) {
+            top.view.visibility = View.VISIBLE
+            block(top.view, false)
+            if (top.side) { top.view.alpha = 1f; top.view.translationX = 0f; top.rebuild() }
+            else if (refocus) s.back?.takeIf { it.isAttachedToWindow }?.requestFocus()
+        } else {
+            block(shelf, false)
+            if (refocus) (s.back?.takeIf { it.isAttachedToWindow } ?: favRow.getChildAt(0) ?: appRow.getChildAt(0))?.requestFocus()
+        }
+        when {
+            !s.side -> { root.removeView(s.view); if (s === allApps) allApps = null }
+            top?.side == true -> side.removeView(s.view)
+            else -> side.animate().translationX(dp(SIDE).toFloat()).setDuration(Motion.SETTLE).setInterpolator(Motion.out)
+                .withEndAction { side.visibility = View.GONE; side.removeAllViews() }.start()
+        }
+        if (s.hidesHome && sheets.none { it.hidesHome }) { stage.wake(); showShelf(true, Motion.SETTLE) }
         armIdle()
     }
 
-    private fun panel(title: String?): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xF2121620.toInt()) }
-        setPadding(dp(14), dp(18), dp(14), dp(14))
-        elevation = dp(24).toFloat()
-        if (title != null) addView(heading(title))
-    }
+    private fun closeAll() { while (sheets.isNotEmpty()) closeSheet(refocus = sheets.size == 1) }
 
-    private fun LinearLayout.action(title: String, value: String? = null, sub: String? = null, onClick: (FrameLayout) -> Unit): FrameLayout {
-        val r = sheetRow(title, value, sub)
-        r.setOnClickListener { onClick(r) }
-        addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-        return r
+    private fun LinearLayout.put(v: View) =
+        addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+
+    private fun LinearLayout.action(title: String, value: String? = null, sub: String? = null, onClick: (LinearLayout) -> Unit) =
+        richRow(title, sub, value).also { r -> r.setOnClickListener { onClick(r) }; put(r) }
+
+    /** A setting with choices: value to name, in order. */
+    private fun <T> LinearLayout.choice(title: String, options: List<Pair<T, String>>, now: T, onPick: (T) -> Unit) =
+        put(choiceRow(title, options.map { it.second }, options.indexOfFirst { it.first == now }) { onPick(options[it].first) })
+
+    private fun LinearLayout.onOff(title: String, now: Boolean, onPick: (Boolean) -> Unit) =
+        choice(title, listOf(false to "Off", true to "On"), now, onPick)
+
+    private fun LinearLayout.note(text: String, strong: Boolean = false): TextView {
+        val t = label(if (strong) 15f else 14f, alpha = if (strong) 0.9f else 0.66f, shadow = false)
+        t.text = text; t.setLineSpacing(dp(4).toFloat(), 1f); t.setPadding(dp(16), dp(8), dp(16), dp(8))
+        addView(t)
+        return t
     }
 
     private fun appOptions(pkg: String) {
         val app = AppRepo.find(pkg) ?: return
-        val favs = favs()
-        val isFav = pkg in favs
-        val isHidden = pkg in store.hidden
-        val p = panel(app.label)
-        p.action("Open") { closeSheet(false); launch(pkg, null) }
-        if (isFav) {
-            p.action("Move") { while (sheets.isNotEmpty()) closeSheet(false); beginMove(pkg) }
-            p.action("Remove from favourites") { store.setFavourites(favs - pkg); closeAll(); render() }
-        } else {
-            p.action("Add to favourites") {
-                store.setFavourites(favs + pkg); store.hidden = store.hidden - pkg
-                closeAll(); render(); favRow.findTile(pkg)?.requestFocus()
+        openPage(app.label, hidesHome = false) { p ->
+            val favs = favs()
+            val isFav = pkg in favs
+            p.action("Open") { closeAll(); launch(pkg, null) }
+            if (isFav) {
+                p.action("Move") { while (sheets.isNotEmpty()) closeSheet(false); beginMove(pkg) }
+                p.action("Remove from favourites") { store.setFavourites(favs - pkg); closeAll(); render() }
+            } else {
+                p.action("Add to favourites") {
+                    store.setFavourites(favs + pkg); store.hidden = store.hidden - pkg
+                    closeAll(); render(); favRow.findTile(pkg)?.requestFocus()
+                }
+            }
+            // Hide = gone from the home row AND All apps (it's listed under "Hidden apps" to bring back).
+            if (pkg in store.hidden) p.action("Show again") { store.hidden = store.hidden - pkg; afterHideChange() }
+            else if (!isFav) p.action("Hide") { store.hidden = store.hidden + pkg; afterHideChange() }
+            if (!Inputs.isInput(pkg)) {
+                p.action("App info") { closeAll(); openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))) }
+                p.action("Uninstall") { closeAll(); openSystem(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))) }
             }
         }
-        // Hide = gone from the home row AND All apps (it's listed under "Hidden apps" to bring back).
-        if (isHidden) p.action("Show again") { store.hidden = store.hidden - pkg; afterHideChange(pkg) }
-        else if (!isFav) p.action("Hide") { store.hidden = store.hidden + pkg; afterHideChange(pkg) }
-        if (!Inputs.isInput(pkg)) p.action("App info") {
-            closeAll()
-            openSystem(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
-        }
-        if (!Inputs.isInput(pkg)) p.action("Uninstall") {
-            closeAll()
-            openSystem(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
-        }
-        openSheet(p)
     }
 
     /** After hiding/unhiding: refresh home, and if All apps was open, rebuild it in place so you can keep going. */
-    private fun afterHideChange(pkg: String) {
-        val fromAllApps = allAppsOverlay != null
+    private fun afterHideChange() {
+        val fromAllApps = allApps != null
         val index = currentAllAppsIndex
         closeAll()
         render()
         if (fromAllApps) openAllApps(allAppsShowHidden && store.hidden.isNotEmpty(), index)
     }
 
-    private var currentAllAppsIndex = 0
+    // ---------------------------------------------------------------- settings
 
-    private fun closeAll() { while (sheets.isNotEmpty()) closeSheet(refocus = sheets.size == 1) }
-
-    // ---------------------------------------------------------------- settings (two levels)
-
-    private val bgNames = mapOf("aerial" to "Aerial video", "still" to "Aerial still", "plain" to "Plain")
-    private val clockNames = mapOf("system" to "System", "24" to "24-hour", "12" to "12-hour")
-    private val npNames = mapOf("any" to "Any player", "qobuz" to "Qobuz only", "off" to "Off")
-    private fun npValue() = if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) "Needs access" else npNames[store.nowPlaying]!!
+    private fun npValue() = when {
+        store.nowPlaying == "off" -> "Off"
+        !NowPlaying.canShow(this) -> "Needs access"
+        else -> "On"
+    }
     private fun scenesName() = Themes.presetOf(store.themes)?.name ?: "Custom"
 
-    /**
-     * Settings, as in mock-up 2-settings-two-level.png: topics on the left (title, a line saying
-     * what's inside, ›) and the focused topic's settings on the right, updating as you move.
-     * Right/OK goes into the right panel; Left or Back returns to the topic; Back again closes.
-     */
-    private class Topic(val name: String, val sub: String, val fill: (LinearLayout) -> (() -> Unit))
-    private var settingsOverlay: View? = null
-    private var paneRight: LinearLayout? = null
-    private var paneTopicRow: View? = null
-
-    private fun heading(title: String) = text(13f, "sans-serif-medium", 0.6f).apply {
-        text = title.uppercase(Locale.getDefault()); letterSpacing = 0.2f
-        setShadowLayer(0f, 0f, 0f, 0); setPadding(dp(18), dp(4), dp(18), dp(12))
-    }
-
-    private fun rowLp() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
-
-    private fun forEachFocusable(v: View, f: (View) -> Unit) {
-        if (v.isFocusable && v.isClickable) f(v)
-        if (v is ViewGroup) for (i in 0 until v.childCount) forEachFocusable(v.getChildAt(i), f)
-    }
-
-    private fun openSettings() {
-        val left = panel("Drift")
-        val right = panel(null)
-        val topics = listOf(
-            Topic("Background", "Scenes, quality") { fillBackground(it) },
-            Topic("Clock & screen", "Clock, fade, burn-in") { fillScreen(it) },
-            Topic("Music", "Now playing") { fillMusic(it) },
-            Topic("Home & apps", "Home button, hidden apps") { fillHomeApps(it) },
-            Topic("System", "Updates, Android settings") { fillSystem(it) },
-        )
-        var shown: Topic? = null
-        var refresh: (() -> Unit)? = null
-        fun show(t: Topic, row: View) {
-            paneTopicRow = row
-            if (shown === t) return
-            shown = t
-            right.removeAllViews()
-            right.addView(heading(t.name))
-            refresh = t.fill(right)
-            forEachFocusable(right) { it.nextFocusLeftId = row.id }   // Left from any setting returns to its topic
-        }
+    /** Topics, then each topic's settings in the same panel. The view stays live beside it. */
+    private fun openSettings() = openPage("Settings") { p ->
         SelfUpdate.available?.let { u ->
-            left.addView(richRow("Update to ${u.versionName}", value = "new", titleColor = ACCENT).apply {
-                setOnClickListener { closeAll(); openUpdate(u) }
-            }, rowLp())
+            p.put(richRow("Update to ${u.versionName}", titleColor = ACCENT).apply { setOnClickListener { openUpdate(u) } })
         }
-        var first: Pair<Topic, View>? = null
-        for (t in topics) {
-            var self: View? = null
-            val row = richRow(t.name, t.sub, value = "›", onFocus = { f -> if (f) self?.let { show(t, it) } })
-            self = row
-            row.id = View.generateViewId()
-            row.setOnClickListener { firstFocusable(right)?.requestFocus() }
-            left.addView(row, rowLp())
-            if (first == null) first = t to row
+        p.action("Background", sub = "Scenes, quality") { openPage("Background", fill = ::fillBackground) }
+        p.action("Clock and screen", sub = "Clock, fade, burn-in") { openPage("Clock and screen", fill = ::fillScreen) }
+        p.action("Screensaver", sub = if (Saver.isDrift(this)) "Drift, when an app is left alone" else "Use Drift when an app is left alone") {
+            openPage("Screensaver", fill = ::fillSaver)
         }
-        first?.let { (t, row) -> show(t, row) }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        box.addView(left, LinearLayout.LayoutParams(dp(300), dp(430)))
-        box.addView(right, LinearLayout.LayoutParams(dp(360), dp(430)).apply { leftMargin = dp(20) })
-        box.tag = Runnable { refresh?.invoke() }   // back from a deeper sheet (e.g. Scenes): show the new values
-        paneRight = right
-        val overlay = openSheet(box, widthDp = 680)
-        settingsOverlay = overlay
-        onSheetClosed[overlay] = { settingsOverlay = null; paneRight = null; paneTopicRow = null }
+        p.action("Music", sub = "Now playing") { openPage("Music", fill = ::fillMusic) }
+        p.action("Home and apps", sub = "Home button, hidden apps") { openPage("Home and apps", fill = ::fillHomeApps) }
+        p.action("System", sub = "Updates, Android settings") { openPage("System", fill = ::fillSystem) }
     }
 
-    /** Back inside Settings' right panel returns to its topic instead of closing Settings. */
-    private fun backInSettings(): Boolean {
-        val right = paneRight ?: return false
-        if (sheets.lastOrNull()?.first !== settingsOverlay || !right.hasFocus()) return false
-        paneTopicRow?.requestFocus()
-        return true
+    private fun fillBackground(p: LinearLayout) {
+        p.action("Scenes", scenesName()) { openScenes() }
+        p.choice("Background", listOf("aerial" to "Video", "still" to "Still", "plain" to "Plain"), store.background) {
+            store.background = it
+            stage.aerial.stop(); stage.aerial.start()
+        }
+        p.choice("Video quality", listOf("1080" to "1080p", "4k" to "4K"), store.quality) { store.quality = it; stage.skip() }
+        p.onOff("Match time of day", store.matchTime) { store.matchTime = it }
+        p.action("Next view") { stage.skip() }
+        p.note("1080p is lightest. On a Chromecast, 4K can stutter.")
+    }
+
+    private fun fillScreen(p: LinearLayout) {
+        p.choice("Clock", listOf("system" to "TV's setting", "24" to "24-hour", "12" to "12-hour"), store.clock) { store.clock = it; stage.updateClock() }
+        p.choice("Clock font", Fonts.styles.map { it to Fonts.names[it]!! }, store.font) { store.font = it; stage.applyFont() }
+        p.choice("Fade after", listOf(20 to "20 s", 45 to "45 s", 120 to "2 min", 300 to "5 min", 0 to "Never"), store.ambientSeconds) { store.ambientSeconds = it }
+        p.choice("Fade to", listOf("aerial" to "The view", "dim_music" to "Dark with music", "dim" to "Dark"), store.fadeTo) { store.fadeTo = it }
+        p.onOff("Burn-in protection", store.burnIn) { store.burnIn = it; stage.pixelShift() }
+        p.choice("Stay on at home", listOf(0 to "Off", 1 to "1 h", 4 to "4 h", 8 to "8 h"), store.stayOnHours) { store.stayOnHours = it; holdScreen() }
+        p.note("Dark leaves only the song and a faint clock. After Stay on at home, the TV's own screensaver and sleep timer take over.")
+    }
+
+    private fun fillSaver(p: LinearLayout) {
+        val on = Saver.isDrift(this)
+        if (Saver.canSwitch(this)) p.onOff("Use Drift", on) { want ->
+            if (!Saver.use(this, want)) say("Android didn't allow that")
+        }
+        else if (on) p.action("Use Drift", "On") { openSaverSetup() }
+        else p.action("Use Drift", "Set up") { openSaverSetup() }
+        p.choice("Show", listOf("all" to "Everything", "clock" to "Clock only", "view" to "Only the view"), store.saverShow) { store.saverShow = it }
+        p.action("Preview") { closeAll(); fade(saver = true) }
+        p.note("Starts when another app is left alone. Left or Right shows another view, Home opens Drift, and any other button goes back to your app.")
+        p.note("How long the TV waits is set in Android.")
     }
 
     /**
-     * Opens a sub-panel on top of the current one. When it closes, the panel underneath refreshes:
-     * each panel that shows values from a deeper one keeps a refresh Runnable in its tag.
+     * Two ways to choose Drift: Android's own menu, where the TV has one, or one command that lets
+     * Drift switch itself. While this is open Drift watches for either, and finishes the job.
      */
-    private fun openSubSheet(content: View, widthDp: Int = 480, onClose: () -> Unit = {}) {
-        val parent = (sheets.lastOrNull()?.first as? ViewGroup)?.getChildAt(0)
-        val overlay = openSheet(content, widthDp = widthDp)
-        onSheetClosed[overlay] = { onClose(); (parent?.tag as? Runnable)?.run() }
-    }
-
-    private fun fillBackground(p: LinearLayout): () -> Unit {
-        val qNames = mapOf("1080" to "1080p  ·  lightest", "4k" to "4K")
-        fun scenesValue() = scenesName() + "  ›"
-        val scenes = p.action("Scenes", scenesValue()) { openScenes() }
-        p.action("Background", bgNames[store.background]) { r ->
-            store.background = when (store.background) { "aerial" -> "still"; "still" -> "plain"; else -> "aerial" }
-            r.setRowValue(bgNames[store.background]!!)
-            aerial.stop(); aerial.start()
-        }
-        p.action("Aerial quality", qNames[store.quality]) { r ->
-            store.quality = if (store.quality == "1080") "4k" else "1080"
-            r.setRowValue(qNames[store.quality]!!)
-            aerial.skip()
-        }
-        val match = p.action("Match time of day", if (store.matchTime) "On" else "Off") { r ->
-            store.matchTime = !store.matchTime
-            r.setRowValue(if (store.matchTime) "On" else "Off")
-        }
-        p.action("Next aerial") { aerial.skip() }
-        return { scenes.setRowValue(scenesValue()); match.setRowValue(if (store.matchTime) "On" else "Off") }
-    }
-
-    private fun fillScreen(p: LinearLayout): () -> Unit {
-        val ambientSteps = listOf(20, 45, 120, 300, 0)
-        fun ambientName(s: Int) = when { s == 0 -> "Never"; s < 60 -> "$s s"; else -> "${s / 60} min" }
-        p.action("Clock", clockNames[store.clock]) { r ->
-            store.clock = when (store.clock) { "system" -> "24"; "24" -> "12"; else -> "system" }
-            r.setRowValue(clockNames[store.clock]!!); updateClock()
-        }
-        p.action("Clock font", Fonts.names[store.font]) { r ->
-            store.font = Fonts.styles[(Fonts.styles.indexOf(store.font) + 1) % Fonts.styles.size]
-            r.setRowValue(Fonts.names[store.font]!!); applyFont()
-        }
-        val fadeNames = mapOf("aerial" to "Aerial", "dim_music" to "Dim when music plays", "dim" to "Dim always")
-        p.action("Fade to", fadeNames[store.fadeTo]) { r ->
-            store.fadeTo = when (store.fadeTo) { "aerial" -> "dim_music"; "dim_music" -> "dim"; else -> "aerial" }
-            r.setRowValue(fadeNames[store.fadeTo]!!)
-        }
-        p.action("Fade after", ambientName(store.ambientSeconds)) { r ->
-            val i = ambientSteps.indexOf(store.ambientSeconds)
-            store.ambientSeconds = ambientSteps[(i + 1) % ambientSteps.size]
-            r.setRowValue(ambientName(store.ambientSeconds))
-        }
-        p.action("Burn-in protection", if (store.burnIn) "On" else "Off") { r ->
-            store.burnIn = !store.burnIn
-            r.setRowValue(if (store.burnIn) "On" else "Off"); pixelShift()
-        }
-        val staySteps = listOf(1, 4, 8, 0)
-        fun stayName(h: Int) = if (h == 0) "Off · system screensaver" else "$h h"
-        p.action("Stay on at home", stayName(store.stayOnHours)) { r ->
-            store.stayOnHours = staySteps[(staySteps.indexOf(store.stayOnHours) + 1) % staySteps.size]
-            r.setRowValue(stayName(store.stayOnHours)); holdScreen()
-        }
-        return {}
-    }
-
-    private fun fillMusic(p: LinearLayout): () -> Unit {
-        val np = p.action("Now playing", npValue()) { r ->
-            store.nowPlaying = when (store.nowPlaying) { "any" -> "qobuz"; "qobuz" -> "off"; else -> "any" }
-            r.setRowValue(npValue()); startNowPlaying()
-            // Turned on without permission yet: go straight to the steps instead of a hidden extra row.
-            if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) openAccessGuide()
-        }
-        if (store.nowPlaying != "off" && !NowPlaying.canShow(this)) p.action("Allow now playing…") { openAccessGuide() }
-        return { np.setRowValue(npValue()) }
-    }
-
-    private fun fillHomeApps(p: LinearLayout): () -> Unit {
-        p.action("Home screen", if (isHome()) "Drift ✓" else "Set up…") { closeAll(); openHomeSetup() }
-        if (store.hidden.isNotEmpty()) p.action("Show hidden apps", "${store.hidden.size}") { store.hidden = emptySet(); closeAll(); render() }
-        p.action("Start screensaver") { closeAll(); startScreensaver() }
-        return {}
-    }
-
-    private fun fillSystem(p: LinearLayout): () -> Unit {
-        if (SelfUpdate.supported) p.action("Check for updates", versionLabel()) { r ->
-            r.setRowValue("Checking…")
-            SelfUpdate.check(this, force = true) { u ->
-                if (u != null) { closeAll(); openUpdate(u) } else r.setRowValue(versionLabel() + "  ·  up to date")
+    private fun openSaverSetup() {
+        val watch = object : Runnable {
+            var could = Saver.canSwitch(this@MainActivity)
+            override fun run() {
+                if (!could && Saver.canSwitch(this@MainActivity)) {
+                    Saver.use(this@MainActivity, true)
+                    closeSheet()
+                    return
+                }
+                main.postDelayed(this, 1000)
             }
         }
-        p.action("Android settings") { closeAll(); openSystem(Intent(Settings.ACTION_SETTINGS)) }
-        // Diagnostics: where the aerial list came from, and the last thing that went wrong (if anything).
-        p.addView(text(11.5f, "sans-serif", 0.55f).apply {
-            setShadowLayer(0f, 0f, 0f, 0)
-            text = (CrashLog.last(this@MainActivity)?.let { "Last crash: $it\n" } ?: "") + "Aerials: ${Aerials.status}" + (Aerials.lastError?.let { "\n$it" } ?: "") +
-                (if (store.nowPlaying != "off" && !NowPlaying.canShow(this@MainActivity)) "\nNow playing: not allowed yet" else "")
-            setPadding(dp(18), dp(12), dp(18), dp(2))
-        })
-        return {}
+        openPage("Use Drift", onClose = { main.removeCallbacks(watch) }) { p ->
+            val menu = Saver.menu(this)
+            if (Saver.isDrift(this)) p.note("Drift is this TV's screensaver.", strong = true)
+            if (menu != null) {
+                p.note("Open Android's screensaver menu and choose Drift.", strong = true)
+                p.action("Open the menu") { openSystem(menu) }
+                p.note("Google TV hides other apps from that menu. If Drift isn't listed, run this once from a computer with adb, then switch it here from then on:")
+            } else {
+                p.note("This TV has no menu for choosing a screensaver. Run this once from a computer with adb. After that, it's a switch here in Drift:", strong = true)
+            }
+            p.note(Saver.GRANT, strong = true).typeface = android.graphics.Typeface.MONOSPACE
+            p.note("Leave this open. Drift notices and turns itself on. It uses the permission only to change the screensaver.")
+            p.action("Done") { closeSheet() }
+        }
+        main.postDelayed(watch, 1000)
     }
+
+    private fun fillMusic(p: LinearLayout) {
+        p.choice("Now playing", listOf("off" to "Off", "any" to "Any player", "qobuz" to "Qobuz only"), store.nowPlaying) {
+            store.nowPlaying = it
+            stage.startNowPlaying()
+        }
+        if (!NowPlaying.canShow(this)) p.action("Allow now playing", npValue()) { openAccessGuide() }
+        p.note("Shows the song, artist and cover under the clock.")
+    }
+
+    private fun fillHomeApps(p: LinearLayout) {
+        p.action("Home button", if (isHome()) "Opens Drift" else "Set up") { openHomeSetup() }
+        if (store.hidden.isNotEmpty()) p.action("Show hidden apps", "${store.hidden.size}") { store.hidden = emptySet(); closeAll(); render() }
+        p.note("Hold OK on any app to move it, hide it or make it a favourite.")
+    }
+
+    private fun fillSystem(p: LinearLayout) {
+        if (SelfUpdate.supported) p.action("Check for updates", versionLabel()) { r ->
+            r.setRowValue("Checking…")
+            SelfUpdate.check(this, force = true) { u -> if (u != null) openUpdate(u) else r.setRowValue("Up to date") }
+        }
+        p.action("Android settings") { closeAll(); openSystem(Intent(Settings.ACTION_SETTINGS)) }
+        // Diagnostics: where the video list came from, and the last thing that went wrong (if anything).
+        p.note("Videos: ${Aerials.status}")
+        Aerials.lastError?.let { p.note("Last video problem: $it") }
+        CrashLog.last(this)?.let { p.note("Last crash: $it") }
+    }
+
+    private var currentAllAppsIndex = 0
 
     /**
      * All apps: every app except hidden ones, then a "Hidden apps" tile that reveals those (dimmed)
@@ -890,83 +754,60 @@ class MainActivity : Activity() {
      */
     private fun openAllApps(showHidden: Boolean = false, focusIndex: Int = 0) {
         allAppsShowHidden = showHidden
+        val m = FrameLayout.LayoutParams.MATCH_PARENT
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(56), dp(40), dp(56), 0)
             clipChildren = false; clipToPadding = false
+            setBackgroundResource(R.drawable.window_bg)   // solid, so home doesn't show through
+            isClickable = true; isFocusable = false
         }
-        wrap.addView(text(30f, "sans-serif-light").apply { text = "All apps"; setPadding(0, 0, 0, dp(16)) })
+        wrap.addView(label(24f).apply { text = "All apps"; setPadding(0, 0, 0, dp(10)) })
         val cols = 5
-        val gapPx = dp(18)
+        val gapPx = dp(20)
         val tileW = (resources.displayMetrics.widthPixels - dp(112) - gapPx * (cols - 1)) / cols
         val tileH = tileW * 9 / 16
-        val grid = GridLayout(this).apply { columnCount = cols; clipChildren = false; clipToPadding = false; setPadding(0, dp(8), 0, dp(40)) }
+        val grid = GridLayout(this).apply { columnCount = cols; clipChildren = false; clipToPadding = false; setPadding(0, dp(12), 0, dp(50)) }
         val hidden = store.hidden
-        val label = text(14f, "sans-serif-medium", 0.9f)
         val visible = AppRepo.apps.filter { it.pkg !in hidden }
         val shownHidden = if (showHidden) AppRepo.apps.filter { it.pkg in hidden } else emptyList()
         val tiles = ArrayList<View>()
-        fun place(v: View) {
+        fun place(v: Tile) {
             val i = tiles.size
             tiles += v
+            v.onFocusChangeListener = View.OnFocusChangeListener { _, f -> if (f) currentAllAppsIndex = i }
             grid.addView(v, GridLayout.LayoutParams().apply {
                 width = tileW; height = tileH
                 if (i % cols != 0) leftMargin = gapPx
-                if (i >= cols) topMargin = gapPx
+                if (i >= cols) topMargin = dp(38)   // room for the name under the tile above
             })
         }
         for (a in visible + shownHidden) {
             val isHidden = a.pkg in hidden
-            place(Tile(this, a.pkg, a.label, a.banner, a.icon, tileW, tileH, 1.08f, restAlpha = if (isHidden) 0.3f else if (a.dim) 0.4f else 0.78f).apply {
+            place(Tile(this, a.pkg, if (isHidden) "${a.label} (hidden)" else a.label, a.banner, a.icon, tileW, tileH,
+                tint = a.tint, rest = if (isHidden) 0.72f else if (a.dim) 0.6f else 0.28f).apply {
                 setOnClickListener { closeAll(); launch(a.pkg, null) }
                 setOnLongClickListener { appOptions(a.pkg); true }
-                onFocusChangeListener = View.OnFocusChangeListener { v, f ->
-                    if (f) { label.text = a.label + if (isHidden) "  ·  hidden" else ""; currentAllAppsIndex = tiles.indexOf(v) }
-                }
             })
         }
         if (hidden.isNotEmpty()) {
-            val name = if (showHidden) "Hide hidden apps" else "Hidden apps (${hidden.size})"
-            place(Tile(this, "glyph:hidden", name, null, getDrawable(R.drawable.ic_grid), tileW, tileH, 1.08f, glyph = true).apply {
-                setOnClickListener { val i = tiles.indexOf(this); closeAll(); openAllApps(!showHidden, i) }
-                onFocusChangeListener = View.OnFocusChangeListener { v, f ->
-                    if (f) { label.text = if (showHidden) "Hide these again" else "Show ${hidden.size} hidden app" + (if (hidden.size == 1) "" else "s") + " (dimmed)"; currentAllAppsIndex = tiles.indexOf(v) }
-                }
+            val name = if (showHidden) "Hide them again" else "Hidden apps (${hidden.size})"
+            val at = tiles.size
+            place(Tile(this, "glyph:hidden", name, null, getDrawable(R.drawable.ic_grid), tileW, tileH).apply {
+                setOnClickListener { closeAll(); openAllApps(!showHidden, at) }
             })
         }
-        val scroll = ScrollView(this).apply {
+        wrap.addView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24))
-            clipChildren = false; clipToPadding = false; addView(grid)
-        }
-        wrap.addView(label)
-        wrap.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
-        val overlay = openSheet(wrap, widthDp = 0)
-        // Solid, so the home screen doesn't show through.
-        overlay.setBackgroundResource(R.drawable.window_bg)
-        allAppsOverlay = overlay
-        tiles.getOrNull(focusIndex.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.let { t -> t.post { t.requestFocus() } }
-    }
-
-    // ---------------------------------------------------------------- clock, caption, network
-
-    private val tick = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            updateClock()
-            if (i.action != Intent.ACTION_TIME_TICK) return
-            pixelShift()
-            // A paused "still" frame is static content too: swap it for a new aerial every 5 minutes.
-            if (++minutes % 5 == 0 && store.background == "still" && store.burnIn) aerial.skip()
-        }
-    }
-
-    private fun applyFont() {
-        val f = Fonts.get(this, store.font)
-        clock.typeface = f.clock; clock.letterSpacing = f.clockSpacing
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, f.clockSp)
-        date.typeface = f.label
-        caption.typeface = f.text
-        nowTitle.typeface = f.label
-        nowArtist.typeface = f.text
+            clipChildren = false; clipToPadding = false; isFocusable = false; addView(grid)
+        }, LinearLayout.LayoutParams(m, m))
+        val s = Sheet(wrap, currentFocus, side = false, hidesHome = false)
+        push(s)
+        allApps = s
+        wrap.alpha = 0f
+        root.addView(wrap, root.indexOfChild(side), FrameLayout.LayoutParams(m, m))
+        wrap.animate().alpha(1f).setDuration(Motion.FOCUS).start()
+        tiles.getOrNull(focusIndex.coerceIn(0, (tiles.size - 1).coerceAtLeast(0)))?.let { t -> t.post { if (sheets.lastOrNull() === s) t.requestFocus() } }
     }
 
     // ---------------------------------------------------------------- home screen setup (no ADB)
@@ -993,42 +834,33 @@ class MainActivity : Activity() {
      *  1. Ask Android to make Drift the default home app (some TV builds honour this; Google TV ignores it).
      *  2. Turn on "Drift Home button" in Accessibility. Works on Google TV and the Shield: whenever
      *     the built-in home screen appears, Drift comes straight back.
-     * The screensaver needs nothing: Drift keeps the TV awake while it's on screen.
      */
     private fun openHomeSetup() {
         store.setupSeen = true
-        val p = panel("Home screen")
-        fun para(t: String, a: Float = 0.8f) = text(14f, "sans-serif", a).apply {
-            setShadowLayer(0f, 0f, 0f, 0); text = t; setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(18), 0, dp(18), dp(14))
-        }
-        val default = isDefaultHome()
-        val guard = HomeGuard.isOn(this)
-        when {
-            default -> p.addView(para("Drift is your home screen. The Home button opens it."))
-            guard -> p.addView(para("The Home button opens Drift. You may see the old home screen for a split second before Drift comes back."))
-            else -> p.addView(para("Make the Home button on your remote open Drift instead of the built-in home screen. No computer needed."))
-        }
-        if (!default) {
-            roleIntent()?.let { intent ->
-                p.action("Set Drift as the home app") {
-                    awaitingHome = true
-                    runCatching { startActivityForResult(intent, roleRequest) }
+        openPage("Home button") { p ->
+            val default = isDefaultHome()
+            val guard = HomeGuard.isOn(this)
+            p.note(when {
+                default -> "Drift is your home screen. The Home button opens it."
+                guard -> "The Home button opens Drift. You may see the old home screen for a split second before Drift comes back."
+                else -> "Make the Home button on your remote open Drift instead of the built-in home screen. No computer needed."
+            }, strong = true)
+            if (!default) {
+                roleIntent()?.let { intent ->
+                    p.action("Set Drift as the home app") {
+                        awaitingHome = true
+                        runCatching { startActivityForResult(intent, roleRequest) }
+                    }
+                }
+                if (!guard) {
+                    p.note("Then turn on the Home button helper. On the screen that opens, choose “Drift Home button”, switch it on and press Back.")
+                    p.action("Turn on the Home button helper") { awaitingHome = true; openAccessibility() }
+                    p.note("Not listed there? On the Shield: Settings, Device Preferences, Accessibility. On Google TV: Settings, System, Accessibility.")
+                    p.note("Switch greyed out? In Android settings, open Apps, Drift, the ⋮ menu, then Allow restricted settings.")
                 }
             }
-            if (!guard) {
-                p.addView(para("Then turn on the Home button helper. In the screen that opens, choose “Drift Home button” and switch it on. Press Back to come back here.", 0.65f))
-                p.action("Turn on Home button helper") {
-                    awaitingHome = true
-                    openAccessibility()
-                }
-                p.addView(para("If Drift isn't listed on the screen that opens, go to Accessibility yourself: " +
-                    "Shield: Settings → Device Preferences → Accessibility.  Google TV: Settings → System → Accessibility.", 0.5f))
-                p.addView(para("If the switch is greyed out: Android Settings → Apps → Drift → ⋮ → Allow restricted settings, then try again.", 0.5f))
-            }
+            p.action(if (isHome()) "Done" else "Not now") { closeSheet() }
         }
-        p.addView(para("The screensaver is handled automatically. Drift keeps the TV awake while it's on screen (Settings → Stay on at home). Other apps keep your usual screensaver.", 0.5f))
-        p.action(if (isHome()) "Done" else "Not now") { closeSheet() }
-        openSheet(p, widthDp = 560)
     }
 
     @Deprecated("Activity result for the home-role request.")
@@ -1037,16 +869,12 @@ class MainActivity : Activity() {
         if (requestCode == roleRequest) checkHomeSetup()
     }
 
-    /** Back from Android settings: if it worked, say so and close the wizard. */
+    /** Back from Android settings: if it worked, say so and close the wizard. Otherwise it shows the step still left. */
     private fun checkHomeSetup() {
-        if (!awaitingHome) return
-        if (isHome()) {
-            awaitingHome = false
-            closeAll()
-            focusLabel.text = "The Home button now opens Drift"
-        } else if (sheets.isNotEmpty()) {
-            closeAll(); openHomeSetup()   // refresh: show whichever step is still left
-        }
+        if (!awaitingHome || !isHome()) return
+        awaitingHome = false
+        closeAll()
+        say("The Home button now opens Drift")
     }
 
     // ---------------------------------------------------------------- scenes (themes)
@@ -1061,125 +889,84 @@ class MainActivity : Activity() {
         else -> swatch(intArrayOf(0x14FFFFFF, 0x14FFFFFF), glyph = "⋯")
     }
 
-    /** "From Apple, Amazon and Jetson Creative" or "From Apple only · change in Custom…". */
+    /** "244 videos from Apple, Amazon and Jetson Creative." */
     private fun sourcesLine(): String {
         val loaded = Aerials.sourceCounts().keys.filter { it != "your files" && it != "built-in" }
         val on = loaded.filter { it !in store.sourcesOff }
-        fun list(xs: List<String>) = if (xs.size <= 1) xs.joinToString() else xs.dropLast(1).joinToString(", ") + " and " + xs.last()
-        return when {
-            loaded.isEmpty() -> "Loading the video lists…"
-            on.size == loaded.size -> "From ${list(on)}, mixed. If one stops working, the others carry on."
-            else -> "From ${list(on)} only  ·  change in Custom…"
-        }
+        if (loaded.isEmpty()) return "Loading the video lists…"
+        val c = Aerials.themeCounts(store)
+        val from = if (on.size <= 1) on.joinToString() else on.dropLast(1).joinToString(", ") + " and " + on.last()
+        return "${store.themes.sumOf { c[it] ?: 0 }} videos from $from."
     }
 
-    /**
-     * Scenes, as in mock-up C-scenes-presets.png: one press picks a mood. Each row has a swatch, the
-     * name, what's in it with a video count, and a round button filled for the one in use.
-     * Custom… opens the checklist (mock-up A).
-     */
-    private fun openScenes() {
-        val p = panel("Scenes")
+    /** One press picks a mood, and the view beside the panel changes to it. Custom has the themes and sources. */
+    private fun openScenes() = openPage("Scenes") { p ->
         val marks = ArrayList<Pair<Mark, () -> Boolean>>()
-        val subs = ArrayList<Pair<LinearLayout, () -> String>>()
-        fun refresh() {
-            marks.forEach { (m, on) -> m.on = on() }
-            subs.forEach { (r, s) -> r.setRowSub(s()) }
-        }
+        val line = label(14f, alpha = 0.66f, shadow = false).apply { setPadding(dp(16), dp(12), dp(16), 0); text = sourcesLine() }
         for (pre in Themes.presets) {
-            val sub = { val c = Aerials.themeCounts(store); "${pre.about}  ·  ${pre.themes.sumOf { c[it] ?: 0 }} videos" }
             val isOn = { store.themes == pre.themes }
             val mark = Mark(this, round = true).apply { on = isOn() }
-            val row = richRow(pre.name, sub(), lead = presetSwatch(pre.id), mark = mark)
-            row.setOnClickListener {
-                store.themes = pre.themes
-                Aerials.applyThemes(store); aerial.skip()
-                refresh()
-            }
-            p.addView(row, rowLp())
-            marks += mark to isOn; subs += row to sub
+            marks += mark to isOn
+            p.put(richRow(pre.name, pre.about, lead = presetSwatch(pre.id), mark = mark).apply {
+                setOnClickListener {
+                    store.themes = pre.themes
+                    Aerials.applyThemes(store); stage.skip()
+                    marks.forEach { (m, on) -> m.on = on() }
+                    line.text = sourcesLine()
+                }
+            })
         }
         val customOn = { Themes.presetOf(store.themes) == null }
         val customMark = Mark(this, round = true).apply { on = customOn() }
-        p.addView(richRow("Custom…", "Pick themes and sources yourself", lead = presetSwatch("custom"), mark = customMark).apply {
-            setOnClickListener { openCustomScenes() }
-        }, rowLp())
         marks += customMark to customOn
-        val match = p.action("Match time of day", if (store.matchTime) "On" else "Off") { r ->
-            store.matchTime = !store.matchTime
-            r.setRowValue(if (store.matchTime) "On" else "Off")
-        }
-        val line = text(12f, "sans-serif", 0.55f).apply {
-            setShadowLayer(0f, 0f, 0f, 0); setPadding(dp(16), dp(10), dp(16), dp(2)); text = sourcesLine()
-        }
+        p.put(richRow("Custom", "Pick themes and sources", lead = presetSwatch("custom"), mark = customMark).apply {
+            setOnClickListener { openCustomScenes() }
+        })
         p.addView(line)
-        p.tag = Runnable { refresh(); line.text = sourcesLine(); match.setRowValue(if (store.matchTime) "On" else "Off") }   // back from Custom
-        openSubSheet(p, widthDp = 560)
     }
 
-    /**
-     * Custom scenes, as in mock-up A-scenes-checklist.png: a tick box per theme with where its clips
-     * come from and a count, then the sources as chips (tick, name, count), then Match time of day.
-     */
+    /** A tick box per theme, with where its videos come from, then one per source. */
     private fun openCustomScenes() {
-        val p = panel("Custom scenes")
-        val bySource = Aerials.themeSourceCounts()
-        fun short(name: String) = name.substringBefore(' ')   // "Jetson Creative" → "Jetson"
-        val counts = ArrayList<Pair<LinearLayout, () -> String>>()
-        for (t in Themes.all) {
-            val from = bySource[t.id].orEmpty()
-            val count = { "${from.filterKeys { it !in store.sourcesOff }.values.sum()}" }
-            val sub = from.entries.sortedByDescending { it.value }.joinToString(" · ") { "${short(it.key)} ${it.value}" }.ifEmpty { "No videos" }
-            val box = Mark(this, round = false).apply { on = t.id in store.themes }
-            val row = richRow(t.name, sub, value = count(), lead = box)
-            row.setOnClickListener {
-                val now = store.themes.toMutableSet()
-                if (t.id in now) { if (now.size > 1) now -= t.id } else now += t.id   // keep at least one
-                store.themes = now
-                box.on = t.id in now
-                Aerials.applyThemes(store)
-            }
-            p.addView(row, rowLp())
-            counts += row to count
-        }
-        val sources = Aerials.sourceCounts().filterKeys { it != "your files" && it != "built-in" }
-        if (sources.size > 1) {
-            p.addView(text(12f, "sans-serif-medium", 1f).apply {
-                setShadowLayer(0f, 0f, 0f, 0); text = "SOURCES"; letterSpacing = 0.2f; setTextColor(ACCENT)
-                setPadding(dp(16), dp(14), dp(16), dp(6))
-            })
-            val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((name, n) in sources) {
-                val box = Mark(this, round = false).apply { on = name !in store.sourcesOff }
-                val pill = if (name == "Apple") "$n · 4K" else "$n"
-                val chip = richRow(short(name), lead = box, value = pill)
-                (chip.findViewWithTag<TextView>("value"))?.apply {
-                    background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(0x1AFFFFFF) }
-                    setPadding(dp(8), dp(2), dp(8), dp(2)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    (layoutParams as? LinearLayout.LayoutParams)?.leftMargin = dp(8)
-                }
-                chip.setOnClickListener {
-                    val off = store.sourcesOff.toMutableSet()
-                    if (name in off) off -= name
-                    else if (sources.keys.count { it !in off } > 1) off += name   // keep at least one
-                    store.sourcesOff = off
-                    box.on = name !in off
-                    counts.forEach { (r, c) -> r.setRowValue(c()) }   // theme totals depend on the sources
+        fun short(name: String) = name.substringBefore(' ')   // "Jetson Creative" -> "Jetson"
+        val before = store.themes to store.sourcesOff
+        openPage("Custom scenes", onClose = { if (before != store.themes to store.sourcesOff) stage.skip() }) { p ->
+            val bySource = Aerials.themeSourceCounts()
+            val counts = ArrayList<Pair<LinearLayout, () -> String>>()
+            for (t in Themes.all) {
+                val from = bySource[t.id].orEmpty()
+                val count = { "${from.filterKeys { it !in store.sourcesOff }.values.sum()}" }
+                val sub = from.entries.sortedByDescending { it.value }.joinToString(", ") { "${short(it.key)} ${it.value}" }.ifEmpty { "No videos" }
+                val box = Mark(this, round = false).apply { on = t.id in store.themes }
+                val row = richRow(t.name, sub, value = count(), lead = box)
+                row.setOnClickListener {
+                    val now = store.themes.toMutableSet()
+                    if (t.id in now) { if (now.size > 1) now -= t.id } else now += t.id   // keep at least one
+                    store.themes = now
+                    box.on = t.id in now
                     Aerials.applyThemes(store)
                 }
-                chips.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) })
+                p.put(row)
+                counts += row to count
             }
-            p.addView(chips)
+            val sources = Aerials.sourceCounts().filterKeys { it != "your files" && it != "built-in" }
+            if (sources.size > 1) {
+                p.addView(label(17f, shadow = false).apply { text = "Sources"; setPadding(dp(16), dp(20), dp(16), dp(6)) })
+                for ((name, n) in sources) {
+                    val box = Mark(this, round = false).apply { on = name !in store.sourcesOff }
+                    p.put(richRow(name, value = "$n", lead = box).apply {
+                        setOnClickListener {
+                            val off = store.sourcesOff.toMutableSet()
+                            if (name in off) off -= name
+                            else if (sources.keys.count { it !in off } > 1) off += name   // keep at least one
+                            store.sourcesOff = off
+                            box.on = name !in off
+                            counts.forEach { (r, c) -> r.setRowValue(c()) }   // theme totals depend on the sources
+                            Aerials.applyThemes(store)
+                        }
+                    })
+                }
+            }
         }
-        p.action("Match time of day", if (store.matchTime) "On" else "Off") { r ->
-            store.matchTime = !store.matchTime
-            r.setRowValue(if (store.matchTime) "On" else "Off")
-        }
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(20))
-            addView(p)
-        }
-        openSubSheet(scroll, widthDp = 580) { aerial.skip() }
     }
 
     // ---------------------------------------------------------------- self-update (sideload variant)
@@ -1194,22 +981,16 @@ class MainActivity : Activity() {
             val prefs = getSharedPreferences("drift", MODE_PRIVATE)
             if (prefs.getLong("update_hinted", 0) == u.versionCode) return@check
             prefs.edit().putLong("update_hinted", u.versionCode).apply()
-            focusLabel.text = "Drift ${u.versionName} is available  ·  Settings"
+            say("Drift ${u.versionName} is ready in Settings")
         }
     }
 
-    private fun openUpdate(u: Update) {
-        val p = panel("Update")
-        fun para(t: String, a: Float = 0.8f) = text(14f, "sans-serif", a).apply {
-            setShadowLayer(0f, 0f, 0f, 0); text = t; setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(18), 0, dp(18), dp(14))
-        }
-        p.addView(para("Drift ${u.versionName} is available (you have ${versionLabel().removePrefix("Drift ")})."))
-        if (u.notes.isNotBlank()) p.addView(para(u.notes, 0.65f))
-        val status = para("Android will ask you to confirm the install. Your settings are kept.", 0.5f)
-        p.addView(status)
+    private fun openUpdate(u: Update) = openPage("Update") { p ->
+        p.note("Drift ${u.versionName} is available. You have ${versionLabel().removePrefix("Drift ")}.", strong = true)
+        if (u.notes.isNotBlank()) p.note(u.notes)
+        val status = p.note("Android will ask you to confirm the install. Your settings are kept.")
         p.action("Update now") { SelfUpdate.install(this, u) { msg -> status.text = msg } }
         p.action("Later") { closeSheet() }
-        openSheet(p, widthDp = 520)
     }
 
     // ---------------------------------------------------------------- now playing access
@@ -1231,117 +1012,26 @@ class MainActivity : Activity() {
      * A short explainer, then straight into Android's Notification access screen with Drift selected.
      * When you come back, Drift checks again and turns now playing on by itself.
      */
-    private fun openAccessGuide() {
-        val p = panel("Now playing")
+    private fun openAccessGuide() = openPage("Now playing") { p ->
         val lowRam = getSystemService(android.app.ActivityManager::class.java).isLowRamDevice
         val intents = accessIntents()
-        fun para(t: String, a: Float = 0.8f) = text(14f, "sans-serif", a).apply {
-            setShadowLayer(0f, 0f, 0f, 0); text = t; setLineSpacing(dp(4).toFloat(), 1f); setPadding(dp(18), 0, dp(18), dp(14))
-        }
-        p.addView(para("To show what Qobuz is playing, Android needs you to give Drift “notification access”. " +
-            "Drift only reads the track, artist and cover art. It never reads your notifications."))
-        when {
-            lowRam || intents.isEmpty() -> {
-                // No notification-access screen on this TV (the Shield): use the Home button helper,
-                // which picks up the player link from music notifications instead.
-                p.addView(para("This TV has no screen for that permission, so Drift uses its Home button helper instead. " +
-                    "Turn it on in Accessibility: choose “Drift Home button” and switch it on, then press Back.", 0.65f))
-                p.action("Turn on Home button helper") { awaitingGrant = true; openAccessibility() }
-                p.addView(para("Shield: Settings → Device Preferences → Accessibility.  Google TV: Settings → System → Accessibility. " +
-                    "If music is already playing, pause and play it once so Drift picks it up.", 0.5f))
-                if (!lowRam) p.addView(para("Or, once from a computer: " + NowPlaying.GRANT, 0.4f).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
-            }
-            else -> {
-                p.addView(para("Choose Drift on the next screen and switch it on. Press Back to return here.", 0.65f))
-                p.action("Open notification access") {
-                    for (i in intents) if (openSystem(i)) { awaitingGrant = true; break }
-                }
+        p.note("To show what's playing, Android needs you to give Drift “notification access”. " +
+            "Drift reads only the track, artist and cover. It never reads your notifications.", strong = true)
+        if (lowRam || intents.isEmpty()) {
+            // No notification-access screen on this TV (the Shield): use the Home button helper,
+            // which picks up the player link from music notifications instead.
+            p.note("This TV has no screen for that, so Drift uses its Home button helper instead. " +
+                "In Accessibility, choose “Drift Home button”, switch it on and press Back.")
+            p.action("Turn on the Home button helper") { awaitingGrant = true; openAccessibility() }
+            p.note("On the Shield: Settings, Device Preferences, Accessibility. On Google TV: Settings, System, Accessibility. " +
+                "If music is already playing, pause and play it once so Drift picks it up.")
+            if (!lowRam) p.note("Or, once from a computer: " + NowPlaying.GRANT)
+        } else {
+            p.note("Choose Drift on the next screen, switch it on and press Back.")
+            p.action("Open notification access") {
+                for (i in intents) if (openSystem(i)) { awaitingGrant = true; break }
             }
         }
         p.action("Not now") { closeSheet() }
-        openSheet(p, widthDp = 520)
-    }
-
-    private fun startNowPlaying() {
-        if (awaitingGrant && NowPlaying.canShow(this)) {
-            awaitingGrant = false
-            closeAll()
-            focusLabel.text = "Now playing is on"
-        }
-        if (store.nowPlaying == "off") { nowPlaying.stop(); showTrack(null); return }
-        nowPlaying.stop()
-        if (!nowPlaying.start(qobuzOnly = store.nowPlaying == "qobuz")) showTrack(null)
-    }
-
-    private fun showTrack(t: Track?) {
-        if (t == null) {
-            if (nowBox.visibility == View.VISIBLE) nowBox.animate().alpha(0f).setDuration(500).withEndAction { nowBox.visibility = View.GONE }.start()
-            return
-        }
-        val apply = {
-            nowTitle.text = t.title
-            nowArtist.text = t.subtitle
-            nowArt.setImageBitmap(t.art)
-            nowArt.visibility = if (t.art != null) View.VISIBLE else View.GONE
-        }
-        lastPlaying = t.playing
-        val target = nowAlpha()   // paused: dimmer; night mode: faint
-        if (nowBox.visibility != View.VISIBLE) {
-            apply(); nowBox.visibility = View.VISIBLE
-            nowBox.animate().alpha(target).setDuration(700).start()
-        } else if (nowTitle.text != t.title) {
-            nowBox.animate().alpha(0f).setDuration(250).withEndAction { apply(); nowBox.animate().alpha(target).setDuration(500).start() }.start()
-        } else { apply(); nowBox.animate().alpha(target).setDuration(400).start() }
-    }
-
-    private fun updateClock() {
-        val h24 = when (store.clock) { "24" -> true; "12" -> false; else -> DateFormat.is24HourFormat(this) }
-        val now = Date()
-        clock.text = DateFormat.format(if (h24) "H:mm" else "h:mm", now)
-        val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
-        date.text = DateFormat.format(pattern, now).toString().uppercase(Locale.getDefault())
-    }
-
-    private fun showCaption(label: String) {
-        caption.animate().cancel()
-        caption.animate().alpha(0f).setDuration(200).withEndAction {
-            caption.text = label.uppercase(Locale.getDefault())
-            caption.animate().alpha(0.7f).setDuration(600).start()
-        }.start()
-    }
-
-    private val netLoop = Runnable { probeNet() }
-
-    private fun probeNet() {
-        main.removeCallbacks(netLoop)
-        bg.execute {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            val kind = when {
-                caps == null -> null
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi‑Fi"
-                else -> "Online"
-            }
-            // Best of three TCP handshakes: one slow sample (Wi-Fi power save waking up) shouldn't read as lag.
-            val ms = if (kind == null) null else (1..3).mapNotNull {
-                runCatching {
-                    val t0 = System.nanoTime()
-                    Socket().use { s -> s.connect(InetSocketAddress("1.1.1.1", 443), 2000) }
-                    ((System.nanoTime() - t0) / 1_000_000).toInt()
-                }.getOrNull()
-            }.minOrNull()
-            main.post {
-                val (txt, colour) = when {
-                    kind == null -> "Offline" to 0xFFFF5A5F.toInt()
-                    ms == null -> "$kind  ·  no internet" to 0xFFFFB443.toInt()
-                    else -> "$kind  ·  $ms ms" to if (ms < 60) 0xFF4BE08A.toInt() else 0xFFFFB443.toInt()
-                }
-                net.text = txt
-                val dot = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(colour); setSize(dp(7), dp(7)) }
-                net.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
-                if (resumed) main.postDelayed(netLoop, 30_000)
-            }
-        }
     }
 }

@@ -4,13 +4,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Never granted by installing. Given once over adb, it lets Settings > Screensaver switch the TV's
+         screensaver to Drift and back (Saver.kt). Used for nothing else. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- Android 11+ package visibility: see every launchable app. -->
     <queries>
-        <!-- Aerial Dream: reuse its bundled video list and its full-screen player. -->
+        <!-- Aerial Dream: reuse its bundled video list. -->
         <package android:name="com.codingbuffalo.aerialdream" />
         <!-- Screensaver apps: Home is left to the system while one is showing (it ends the dream). -->
         <intent><action android:name="android.service.dreams.DreamService" /></intent>
@@ -75,6 +78,19 @@
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_guard" />
+        </service>
+
+        <!-- Drift as the TV's screensaver. -->
+        <service
+            android:name=".DriftDream"
+            android:exported="true"
+            android:label="Drift"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </service>
 
         <!-- Lets Drift read what Qobuz (or any player) is playing. Needs a one-off grant:

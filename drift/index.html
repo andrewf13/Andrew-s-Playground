@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Getting started with Drift</title>
+<meta name="description" content="Set up Drift, a quiet home screen for Android TV: install it, make the Home button open it, and use it as the TV's screensaver. About five minutes with the remote.">
+<meta name="theme-color" content="#10222a">
+<meta property="og:type" content="website"><meta property="og:title" content="Getting started with Drift"><meta property="og:description" content="A moving view, a clock and your apps. Set it up with the remote in about five minutes.">
+<meta property="og:url" content="https://andrewf13.github.io/Andrew-s-Playground/drift/"><meta property="og:image" content="https://andrewf13.github.io/Andrew-s-Playground/drift/img/home.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%2316404a'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='7' stroke-linecap='round'%3E%3Cpath d='M30 66a24 24 0 0 1 48 0'/%3E%3Cpath d='M22 80h64' opacity='.7'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="outfit.woff2" as="font" type="font/woff2" crossorigin>
+<script>{const h=new Date().getHours();document.documentElement.dataset.view=h>=5&&h<11?'alps':h>=11&&h<17?'sea':'desert'}</script>
+<style>
+@font-face{font-family:Outfit;src:url(outfit.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--page:#eef4f3;--raise:#dfeae8;--text:#12272e;--soft:#46616a;--link:#0b6670;--rule:#c8d8d6;--mint:#80dacb;--out:cubic-bezier(.16,1,.3,1);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--page:#10222a;--raise:#19323c;--text:#e9f1ef;--soft:#a5bbbe;--link:#8fe0d2;--rule:#2a4650;color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--text);font:400 18px/1.6 Outfit,system-ui,sans-serif;overflow-wrap:break-word}
+a{color:var(--link);text-underline-offset:3px;text-decoration-thickness:1px}
+b{font-weight:600}
+:is(a,button,summary):focus-visible{outline:3px solid var(--link);outline-offset:3px;border-radius:6px}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.wrap{max-width:1120px;margin:0 auto;padding:0 32px}
+
+/* The page opens the way Drift does: a view, the time, one shelf. */
+.hero{position:relative;overflow:hidden;min-height:min(100svh,860px);display:flex;color:#fff;background:#10222a}
+.view{position:absolute;inset:-3%;background:url(img/view-sea.webp) center/cover;animation:pan 80s ease-in-out infinite alternate}
+[data-view=alps] .view{background-image:url(img/view-alps.webp)}[data-view=desert] .view{background-image:url(img/view-desert.webp)}
+@keyframes pan{to{transform:translate(1.6%,1%) scale(1.04)}}
+.hero:after{content:'';position:absolute;inset:0;background:linear-gradient(#0410178c,#04101726 40%,#040c1266 62%,#040c12d9)}
+.hero .wrap{position:relative;z-index:1;width:100%;display:flex;flex-direction:column;padding-top:44px;padding-bottom:58px}
+.clock{font-size:clamp(68px,9vw,112px);font-weight:200;line-height:.95;letter-spacing:-.03em;margin-left:-.04em}
+.date{font-size:19px;margin-top:10px}
+.intro{margin:auto 0 30px;padding-top:56px}
+h1{font-size:clamp(36px,5vw,56px);font-weight:400;line-height:1.06;letter-spacing:-.015em;margin:0 0 12px;text-wrap:balance}
+.intro p{font-size:20px;line-height:1.5;margin:0;max-width:34em}
+.shelf{display:grid;grid-template-columns:repeat(6,1fr);gap:18px;list-style:none;margin:0;padding:0}
+.tile{position:relative;display:grid;place-items:center;text-align:center;aspect-ratio:16/9;border-radius:12px;padding:8px;color:#fff;font-size:18px;font-weight:500;line-height:1.2;text-decoration:none;filter:brightness(.74);transition:transform 120ms var(--out),filter 120ms}
+.tile:after{content:'';position:absolute;inset:-6px;border:3px solid #fff;border-radius:17px;opacity:0}
+.tile.f{transform:scale(1.07);filter:none;z-index:1}.tile.f:after{opacity:1}
+.tile:focus-visible{outline:0}
+.t1{background:#1c7480}.t2{background:#a84d37}.t3{background:#5a4b86}.t4{background:#2c6a4f}.t5{background:#8d3a5c}.t6{background:#3a5374}
+.nudge{animation:nudge 180ms var(--out)}@keyframes nudge{40%{translate:var(--n) 0}}
+
+/* Try it */
+.try{padding:88px 0 20px}
+h2{font-size:clamp(30px,4vw,42px);font-weight:300;line-height:1.12;letter-spacing:-.012em;margin:0 0 12px;text-wrap:balance}
+.try>.wrap>p{margin:0 0 28px;max-width:58ch;color:var(--soft)}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 208px;gap:40px;align-items:center}
+.tv{position:relative;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
+.tv img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity 220ms}.tv img.on{opacity:1}.tv.slow img{transition-duration:1200ms}
+.shot{display:block;width:100%;height:auto;border-radius:12px}
+.remote{background:#0b181e;border-radius:44px;padding:26px 20px;display:grid;gap:14px;justify-items:center}
+.remote button{font:500 16px Outfit,system-ui,sans-serif;color:#eef4f3;background:#22404b;border:0;cursor:pointer;min-height:46px;border-radius:23px;touch-action:manipulation;transition:background 120ms}
+.remote button:hover{background:#2d5361}.remote button:active{background:var(--mint);color:#0b181e}
+.remote :focus-visible{outline-color:var(--mint)}
+.ring{display:grid;grid-template:repeat(3,54px)/repeat(3,54px);background:#22404b;border-radius:50%;overflow:hidden}
+.ring button{border-radius:0;background:none;min-height:0}
+.ring [data-k=Up]{grid-area:1/2}.ring [data-k=Left]{grid-area:2/1}.ring [data-k=OK]{grid-area:2/2;border-radius:50%;background:#eef4f3;color:#0b181e}.ring [data-k=Right]{grid-area:2/3}.ring [data-k=Down]{grid-area:3/2}
+.ring button:focus-visible{outline-offset:-4px;border-radius:50%}
+.ring svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}.remote .wide{width:100%}
+.remote button.hint{background:var(--mint);color:#0b181e;border-radius:50%}.remote .pair .hint{border-radius:23px}
+#say{min-height:3.2em;margin:18px 0 0;max-width:62ch}
+
+/* Steps. The numerals are set like Drift's clock. */
+.step{display:grid;grid-template-columns:118px minmax(0,1fr);padding:72px 0 0;scroll-margin-top:0}
+.step>.n{font-size:112px;font-weight:200;line-height:.8;letter-spacing:-.04em;color:var(--link);margin-left:-.06em}
+.step p{margin:0 0 14px;max-width:62ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:48px;align-items:start}
+ol,ul.l{margin:0 0 18px;padding-left:1.25em;max-width:62ch}li{margin:0 0 9px;padding-left:.25em}li::marker{color:var(--link)}
+.addr{background:#10222a;color:#fff;border-radius:16px;padding:28px 32px;margin:22px 0 24px}
+@media(prefers-color-scheme:dark){.addr{background:#0a171d}}
+.addr p{margin:0 0 6px;color:#b9cccd;font-size:17px}
+.addr strong{display:block;font-size:clamp(21px,3vw,34px);font-weight:300;line-height:1.3;margin-bottom:20px;font-variant-ligatures:none}.addr span{white-space:nowrap}
+.go{display:flex;flex-wrap:wrap;gap:12px}
+.btn{font:500 17px/1.2 Outfit,system-ui,sans-serif;display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:24px;border:0;cursor:pointer;text-decoration:none;background:#23434e;color:#fff}
+.btn.p{background:var(--mint);color:#0b1d22}.addr :focus-visible{outline-color:#fff;border-radius:24px}
+details{border-top:1px solid var(--rule);max-width:760px}details:last-of-type{border-bottom:1px solid var(--rule)}
+summary{cursor:pointer;padding:14px 0;font-weight:500}details>:not(summary){margin-bottom:14px}
+.cmd{display:block;background:var(--raise);border-radius:10px;padding:14px 16px;margin:0 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.55}
+.soft{color:var(--soft)}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 22px;margin:0 0 18px}dt{font-weight:600}dd{margin:0}
+.trouble{padding:92px 0 84px}
+footer{background:#10222a;color:#b9cccd;font-size:16px}@media(prefers-color-scheme:dark){footer{background:#0a171d}}
+footer .wrap{padding-top:30px;padding-bottom:38px}footer a{color:#fff}footer nav{display:flex;flex-wrap:wrap;gap:8px 28px;margin-bottom:12px}footer p{margin:0;max-width:70ch}
+
+@media(max-width:900px){.two{grid-template-columns:1fr;gap:20px}.step{grid-template-columns:84px minmax(0,1fr)}.step>.n{font-size:84px}
+.set{grid-template-columns:1fr;gap:20px}.remote{grid-template-columns:auto 1fr;border-radius:32px;align-items:center;gap:12px 22px;padding:20px}.ring{grid-row:1/4}.shelf{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:600px){body{font-size:17px}.wrap{padding:0 20px}.hero .wrap{padding-top:30px;padding-bottom:34px}.intro p{font-size:18px}.shelf{gap:14px}.tile{font-size:16px;aspect-ratio:3/2}
+.step{display:block;padding-top:60px}.step>.n{font-size:76px;margin-bottom:22px}.try{padding-top:60px}.addr{padding:22px 20px}.ring{grid-template:repeat(3,48px)/repeat(3,48px)}.pair{grid-template-columns:1fr}.remote{gap:10px 18px}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,.view{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<header class="hero"><div class="view"></div><div class="wrap">
+  <div aria-hidden="true"><div class="clock" id="clock">9:41</div><div class="date" id="date"></div></div>
+  <div class="intro"><h1>Getting started with Drift</h1>
+  <p>A moving view, a clock and your apps. Drift is a quiet home screen for Android TV, and you can set it up with the remote in about five minutes.</p></div>
+  <nav aria-label="The six steps"><ul class="shelf" id="shelf">
+    <li><a class="tile t1 f" href="#install">Install it</a></li><li><a class="tile t2" href="#home">Home button</a></li><li><a class="tile t3" href="#favourites">Favourites</a></li>
+    <li><a class="tile t4" href="#screensaver">Screensaver</a></li><li><a class="tile t5" href="#music">Music</a></li><li><a class="tile t6" href="#yours">Make it yours</a></li></ul></nav>
+</div></header>
+
+<main>
+<section class="try" aria-labelledby="try"><div class="wrap">
+  <h2 id="try">Have a go first</h2>
+  <p>These are real Drift screens. Press Down to begin.</p>
+  <div class="set">
+    <div class="tv" id="tv" role="img" aria-label="Drift's home screen"></div>
+    <div class="remote" id="remote" role="group" aria-label="Remote">
+      <div class="ring"><button data-k="Up" aria-label="Up"><svg viewBox="0 0 18 18"><path d="m4 11 5-5 5 5"/></svg></button><button data-k="Left" aria-label="Left"><svg viewBox="0 0 18 18"><path d="M11 4 6 9l5 5"/></svg></button><button data-k="OK">OK</button><button data-k="Right" aria-label="Right"><svg viewBox="0 0 18 18"><path d="m7 4 5 5-5 5"/></svg></button><button data-k="Down" aria-label="Down" class="hint"><svg viewBox="0 0 18 18"><path d="m4 7 5 5 5-5"/></svg></button></div>
+      <div class="pair"><button data-k="Back">Back</button><button data-k="Home">Home</button></div>
+      <button class="wide" data-k="Wait">Leave it alone</button>
+    </div>
+  </div>
+  <p id="say" aria-live="polite">Your favourites sit over the view. Nothing else gets in the way.</p>
+</div></section>
+
+<div class="wrap">
+<section class="step" id="install"><div class="n" aria-hidden="true">1</div><div>
+  <h2>Install it</h2>
+  <p>On the TV, get the free <b>Downloader</b> app (by AFTVnews) from the Play Store. Open it and type this address:</p>
+  <div class="addr"><p>Type this on your TV</p><strong id="addr"><span>andrewf13.github.io/</span><wbr><span>Andrew-s-Playground/</span><wbr><span>downloads/drift.apk</span></strong>
+  <div class="go"><button class="btn p" id="copy" type="button">Copy the address</button><a class="btn" href="../downloads/drift.apk" download>Download to this device</a></div></div>
+  <p>The first time, Android asks you to allow installs from Downloader. Allow it, go back and choose <b>Install</b>.</p>
+  <p>You need a TV or box with Android 9 or later, such as an NVIDIA Shield, a Chromecast with Google TV or a Sony Bravia. Installing over an older Drift keeps your favourites and settings.</p>
+  <p class="soft">From then on, Drift tells you when there's a new version: choose <b>Update now</b> in Settings, under System. Android asks once to let Drift install updates.</p>
+</div></section>
+
+<section class="step" id="home"><div class="n" aria-hidden="true">2</div><div>
+  <h2>Make the Home button open Drift</h2>
+  <p>Drift offers this the first time it opens. Later, you'll find it in <b>Settings, Home and apps, Home button</b>.</p>
+  <ol><li>If you see <b>Set Drift as the home app</b>, choose it and say yes. Not every TV offers this.</li>
+  <li>Choose <b>Turn on the Home button helper</b>. Android's Accessibility screen opens.</li>
+  <li>Choose <b>Drift Home button</b>, switch it on and press Back.</li>
+  <li>Press Home. Drift should open.</li></ol>
+  <p class="soft">The helper acts only on the Home button, and lets Drift show what's playing. It can't read your screen, and nothing you press is stored.</p>
+  <details><summary>I can't find "Drift Home button"</summary><p>Open the TV's Accessibility settings yourself. On a Shield: Settings, Device Preferences, Accessibility. On Google TV: Settings, System, Accessibility.</p></details>
+  <details><summary>The switch is greyed out</summary><p>Open Android's settings, then Apps, then Drift. Open the three-dot menu, choose <b>Allow restricted settings</b>, then try the switch again.</p></details>
+  <details><summary>The old home screen flashes first</summary><p>That's normal now and then. Drift comes back by itself.</p></details>
+</div></section>
+
+<section class="step" id="favourites"><div class="n" aria-hidden="true">3</div><div class="two"><div>
+  <h2>Choose your favourites</h2>
+  <p>Favourites are the big tiles. Everything else is one press <b>Down</b>, ending with All apps, Screensaver and Settings.</p>
+  <ul class="l"><li><b>Add one:</b> hold OK on an app, then choose Add to favourites.</li>
+  <li><b>Reorder:</b> hold OK on a favourite, choose Move, use Left and Right, then press OK.</li>
+  <li><b>Hide an app:</b> hold OK on it, then Hide. It waits in All apps, under Hidden apps, if you want it back.</li></ul>
+  <p class="soft">SmartTube, Kodi, Tuner and Qobuz are added for you if they're installed.</p>
+  </div><img class="shot" src="img/apps.webp" width="1280" height="720" loading="lazy" alt="Drift with the other apps showing under two favourites"></div></section>
+
+<section class="step" id="screensaver"><div class="n" aria-hidden="true">4</div><div>
+  <h2>Use Drift as the screensaver</h2>
+  <p>Pause a film and walk away, and the TV can show Drift's view and clock. Open <b>Settings, Screensaver, Use Drift</b>.</p>
+  <img class="shot" style="margin:22px 0 26px" src="img/saver.webp" width="1280" height="720" loading="lazy" alt="Drift as the screensaver: a large clock over the Sydney Opera House at sunset">
+  <div class="two"><div>
+  <p><b>On a Shield:</b> choose <b>Open the menu</b> and pick Drift. That's it.</p>
+  <p><b>On a Chromecast, and most Google TV devices:</b> Google hides other apps' screensavers, so this takes one command from a computer, once.</p>
+  </div><div><dl><dt>Left or Right</dt><dd>Another view</dd><dt>Home</dt><dd>Opens Drift, once the helper is on</dd><dt>Volume, play</dt><dd>Work as usual</dd><dt>Anything else</dt><dd>Back to your film</dd></dl></div></div>
+  <details><summary>The one command, for Chromecast and Google TV</summary>
+  <p>You'll need <a href="https://developer.android.com/tools/releases/platform-tools">Google's adb tool</a> on a computer on the same network.</p>
+  <ol><li>On the TV, open Settings, System, About, and press OK on <b>Android TV OS build</b> seven times. Developer options appear under System.</li>
+  <li>In Developer options, turn on <b>Wireless debugging</b>, then choose <b>Pair device with pairing code</b>.</li>
+  <li>On the computer, pair, then connect, using the numbers the TV shows. The two ports are different:</li></ol>
+  <code class="cmd">adb pair TV-ADDRESS:PAIRING-PORT
+adb connect TV-ADDRESS:PORT</code>
+  <p>Then, with Drift's <b>Use Drift</b> page open on the TV:</p>
+  <code class="cmd">adb shell pm grant com.drift.launcher android.permission.WRITE_SECURE_SETTINGS</code>
+  <p>Drift notices and turns itself on. After that it's an ordinary on and off switch. Drift uses this permission only to change the screensaver. You can turn Wireless debugging off again.</p></details>
+  <details><summary>Changing how long the TV waits</summary><p>That's in Android's own screensaver settings, not in Drift.</p></details>
+</div></section>
+
+<section class="step" id="music"><div class="n" aria-hidden="true">5</div><div>
+  <h2>Show what's playing</h2>
+  <p>The song, artist and cover from Qobuz or another player can sit under the clock.</p>
+  <p><b>If you turned on the Home button helper, you're done.</b> If not, open <b>Settings, Music, Allow now playing</b> and follow the steps there.</p>
+  <p>Nothing showing? Stop the music and start it again once.</p>
+  <p class="soft">Drift reads only the song, artist and cover, never your notifications.</p>
+</div></section>
+
+<section class="step" id="yours"><div class="n" aria-hidden="true">6</div><div class="two"><div>
+  <h2>Make it yours</h2>
+  <p>The view stays live beside Settings, so you see each change as you make it.</p>
+  <ul class="l"><li><b>Different views:</b> Background, Scenes. Choose Everything, Earth &amp; sea, Cities, Space or Calm, or mix your own.</li>
+  <li><b>The clock:</b> Clock and screen, Clock font. There are three.</li>
+  <li><b>Music at night:</b> Clock and screen, Fade to, Dark with music. The screen goes nearly black, with the song still faintly showing.</li>
+  <li><b>Slow internet:</b> Background, Video quality, 1080p. Or set Background to Still for a single picture.</li></ul>
+  </div><img class="shot" src="img/scenes.webp" width="1280" height="720" loading="lazy" alt="Choosing Scenes in Settings, with an elephant by the water in the live view beside it"></div></section>
+
+<section class="trouble" aria-labelledby="wrong"><h2 id="wrong">If something's wrong</h2>
+  <details><summary>The background stays plain blue</summary><p>Open Settings, System. It shows how many videos loaded, and the last error.</p></details>
+  <details><summary>Home goes to the old home screen</summary><p>A system update may have switched the helper off. Do <a href="#home">step 2</a> again.</p></details>
+  <details><summary>Drift closed by itself</summary><p>Settings, System shows the last crash. <a href="https://github.com/andrewf13/Andrew-s-Playground/issues">Send that line on</a> and it can be fixed.</p></details>
+</section>
+</div></main>
+
+<footer><div class="wrap"><nav aria-label="More"><a href="../play.html?project=drift-tv-launcher">What Drift does</a><a href="https://github.com/andrewf13/Andrew-s-Playground/tree/main/sources/drift">Source and full guide</a><a href="../">Andrew's Playground</a></nav>
+<p>Drift is an independent hobby project. It isn't affiliated with Apple, Google, NVIDIA or Qobuz. The view at the top of this page is painted; the ones on your TV are real.</p></div></footer>
+
+<script>{
+const $=s=>document.querySelector(s);
+/* the clock is yours */
+const tick=()=>{const d=new Date();$('#clock').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}).replace(/\s?[ap]\.?m\.?/i,'');$('#date').textContent=d.toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'}).replace(',','')};
+tick();setInterval(tick,5000);
+/* the shelf: one ring, moved by arrow keys, pointer or Tab */
+const tiles=[...document.querySelectorAll('.tile')];let at=0;
+const nudge=(el,n)=>{el.style.setProperty('--n',n+'px');el.classList.remove('nudge');void el.offsetWidth;el.classList.add('nudge')};
+const ring=i=>{at=i;tiles.forEach((t,j)=>t.classList.toggle('f',j==i))};
+tiles.forEach((t,i)=>{t.onfocus=t.onpointerenter=()=>ring(i)});
+addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;const on=document.activeElement;
+ if(on.closest('#remote')){const k={ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',Backspace:'Back',Escape:'Back'}[e.key];if(k){e.preventDefault();press(k)}return}
+ const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(!d||!(on==document.body||on.classList.contains('tile'))||scrollY>innerHeight*.6)return;
+ e.preventDefault();const n=at+d;n<0||n>=tiles.length?nudge(tiles[at],d*7):tiles[n].focus({preventScroll:true})});
+/* the little TV */
+const S={home:['home','Your favourites sit over the view. Nothing else gets in the way.',{Down:'apps',Wait:'saver'},'Down'],
+apps:['apps','Your other apps come up. Press Right to reach the end of the row.',{Right:'end',Up:'home',Back:'home',Wait:'saver'},'Right'],
+end:['apps-end','All apps, Screensaver and Settings are always last. Press OK to open Settings.',{OK:'settings',Left:'apps',Up:'home',Back:'home',Wait:'saver'},'OK'],
+settings:['settings','Settings open beside the view, so you see each change as you make it. OK opens a topic.',{OK:'scenes',Back:'end',Left:'end'},'OK'],
+scenes:['scenes','Pick a mood for the views: Everything, Earth & sea, Cities, Space or Calm. Back steps out again.',{Back:'settings',Left:'settings'},'Home'],
+saver:['saver','Left alone, everything fades but the view and the clock. Left or Right shows another view.',{Left:'saver2',Right:'saver2'},'Right','home'],
+saver2:['saver-2','Another view, and the place it was filmed. Press Home to bring your apps back.',{Left:'saver',Right:'saver'},'Home','home']};
+const alt={home:"Drift's home screen",apps:'The other apps, under the favourites',end:'The end of the row, with Settings selected',settings:'Settings beside the view',scenes:'Choosing scenes',saver:'The screensaver, over the Sydney Opera House',saver2:'The screensaver, over the Oculus in New York'};
+const tv=$('#tv');let now='home';
+const img=Object.fromEntries(Object.entries(S).map(([k,v])=>{const i=new Image;i.alt='';i.decoding='async';if(k=='home'){i.src='img/home.webp';i.className='on'}tv.append(i);return[k,i]}));
+new IntersectionObserver((e,o)=>{if(e.some(x=>x.isIntersecting)){o.disconnect();for(const k in S)img[k].src='img/'+S[k][0]+'.webp'}},{rootMargin:'600px'}).observe(tv);
+const show=k=>{tv.classList.toggle('slow',k.startsWith('saver'));img[now].classList.remove('on');now=k;img[k].classList.add('on');tv.setAttribute('aria-label',alt[k]);$('#say').textContent=S[k][1];
+ document.querySelectorAll('#remote button').forEach(b=>b.classList.toggle('hint',b.dataset.k==S[k][3]))};
+const press=k=>{const s=S[now],to=s[2][k]||(k=='Home'?'home':k=='Wait'&&!s[4]?'saver':k!='Wait'&&s[4]);
+ if(to&&to!=now)show(to);else if(now=='home'&&k=='OK')$('#say').textContent='OK opens the app. Hold OK for its options.';else if(k=='Left'||k=='Right')nudge(tv,k=='Left'?-7:7)};
+$('#remote').onclick=e=>{const b=e.target.closest('button');if(b)press(b.dataset.k)};
+/* copy */
+$('#copy').onclick=async e=>{const b=e.target;try{await navigator.clipboard.writeText('https://'+$('#addr').textContent);b.textContent='Copied'}catch{getSelection().selectAllChildren($('#addr'));b.textContent='Selected, now copy it'}setTimeout(()=>b.textContent='Copy the address',2500)};
+}</script></body></html>

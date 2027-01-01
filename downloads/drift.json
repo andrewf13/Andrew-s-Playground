@@ -1,7 +1,7 @@
 {
-  "versionCode": 23,
-  "versionName": "2.9",
+  "versionCode": 25,
+  "versionName": "3.0",
   "apk": "https://andrewf13.github.io/Andrew-s-Playground/downloads/drift.apk",
-  "sha256": "92e89de14cc89782cc972430b15c0fc907862e40666cd3219f2fb476b42b4f90",
-  "notes": "Settings in two side-by-side panels, and Scenes presets with colour swatches and video counts. Everything is now nature, sea, cities and space; Abstract and Fireplace are under Calm."
+  "sha256": "6b0e8e84ef74d633f91c468566f74b90c150da979961cb6dd38f6603b400b411",
+  "notes": "One shelf of favourites, with your other apps one press down. Settings open beside the live view. Drift can now be the TV's screensaver: Settings, Screensaver."
 }
